@@ -1,0 +1,458 @@
+-- =====================================================================
+-- Station Rotation Check-in : Supabase schema
+-- วิธีใช้: Supabase Dashboard > SQL Editor > New query > วางทั้งไฟล์ > Run
+-- (รันซ้ำได้ ไฟล์นี้จะลบตารางเดิมของระบบนี้แล้วสร้างใหม่)
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+drop table if exists public.exit_ticket_answers cascade;
+drop table if exists public.exit_ticket_questions cascade;
+drop table if exists public.checkins cascade;
+drop table if exists public.station_codes cascade;
+drop table if exists public.class_sessions cascade;
+drop table if exists public.students cascade;
+drop table if exists public.stations cascade;
+drop table if exists public.teachers cascade;
+
+-- ---------------------------------------------------------------------
+-- Tables
+-- ---------------------------------------------------------------------
+
+-- อีเมลครูที่มีสิทธิ์เข้า Dashboard
+create table public.teachers (
+  email text primary key
+);
+
+create table public.stations (
+  id              int primary key check (id between 1 and 3),
+  name            text not null,
+  subtitle        text,
+  mode            text not null,               -- 'Face-to-Face' | 'Online'
+  evidence_kind   text not null check (evidence_kind in ('text','score','exit_ticket')),
+  evidence_prompt text
+);
+
+create table public.students (
+  id         bigint generated always as identity primary key,
+  number     int  not null,
+  name       text not null,
+  group_no   int  not null check (group_no between 1 and 3),
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table public.class_sessions (
+  id               uuid primary key default gen_random_uuid(),
+  title            text not null default 'คาบเรียน',
+  status           text not null default 'waiting' check (status in ('waiting','running','ended')),
+  current_round    int  not null default 0 check (current_round between 0 and 3),
+  round_minutes    int  not null default 15 check (round_minutes between 1 and 120),
+  round_started_at timestamptz,
+  created_at       timestamptz not null default now()
+);
+
+-- รหัส 4 หลักของแต่ละสถานี เปลี่ยนทุกรอบ
+create table public.station_codes (
+  session_id uuid not null references public.class_sessions(id) on delete cascade,
+  round      int  not null,
+  station_id int  not null references public.stations(id),
+  code       text not null,
+  primary key (session_id, round, station_id)
+);
+
+create table public.checkins (
+  id                  bigint generated always as identity primary key,
+  session_id          uuid   not null references public.class_sessions(id) on delete cascade,
+  student_id          bigint not null references public.students(id) on delete cascade,
+  station_id          int    not null references public.stations(id),
+  round               int    not null,
+  status              text   not null default 'in_progress' check (status in ('in_progress','passed')),
+  evidence            text,
+  score               int,
+  max_score           int,
+  approved_by_teacher boolean not null default false,
+  checked_in_at       timestamptz not null default now(),
+  completed_at        timestamptz,
+  unique (session_id, student_id, station_id)
+);
+
+create table public.exit_ticket_questions (
+  id            bigint generated always as identity primary key,
+  position      int   not null,
+  question      text  not null,
+  choices       jsonb not null,      -- ["ตัวเลือก 1","ตัวเลือก 2",...]
+  correct_index int   not null,      -- เริ่มนับจาก 0
+  active        boolean not null default true
+);
+
+create table public.exit_ticket_answers (
+  id           bigint generated always as identity primary key,
+  checkin_id   bigint not null references public.checkins(id) on delete cascade,
+  question_id  bigint not null references public.exit_ticket_questions(id) on delete cascade,
+  answer_index int,
+  is_correct   boolean not null default false,
+  unique (checkin_id, question_id)
+);
+
+create index on public.checkins (session_id);
+create index on public.exit_ticket_answers (checkin_id);
+
+-- ---------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------
+
+create or replace function public.is_teacher()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.teachers
+    where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+
+-- กลุ่ม g ในรอบ r ต้องอยู่สถานีไหน (หมุนตามเข็มนาฬิกา 1 → 2 → 3)
+-- กลุ่ม 1: 1,2,3 | กลุ่ม 2: 2,3,1 | กลุ่ม 3: 3,1,2
+create or replace function public.expected_station(g int, r int)
+returns int language sql immutable as $$
+  select ((g - 1 + r - 1) % 3) + 1;
+$$;
+
+create or replace function public.active_session()
+returns public.class_sessions language sql stable security definer set search_path = public as $$
+  select * from public.class_sessions
+  where status in ('waiting','running')
+  order by created_at desc limit 1;
+$$;
+
+-- ---------------------------------------------------------------------
+-- RLS: ปิดการเข้าถึงตารางโดยตรงทั้งหมด ยกเว้นครู
+-- นักเรียน (anon) ทำงานผ่านฟังก์ชัน student_* ด้านล่างเท่านั้น
+-- ---------------------------------------------------------------------
+
+alter table public.teachers              enable row level security;
+alter table public.stations              enable row level security;
+alter table public.students              enable row level security;
+alter table public.class_sessions        enable row level security;
+alter table public.station_codes         enable row level security;
+alter table public.checkins              enable row level security;
+alter table public.exit_ticket_questions enable row level security;
+alter table public.exit_ticket_answers   enable row level security;
+
+create policy teacher_read_self on public.teachers for select to authenticated using (public.is_teacher());
+create policy teacher_all on public.stations              for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+create policy teacher_all on public.students              for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+create policy teacher_all on public.class_sessions        for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+create policy teacher_all on public.station_codes         for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+create policy teacher_all on public.checkins              for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+create policy teacher_all on public.exit_ticket_questions for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+create policy teacher_all on public.exit_ticket_answers   for all to authenticated using (public.is_teacher()) with check (public.is_teacher());
+
+-- ---------------------------------------------------------------------
+-- Student functions (เรียกได้โดยไม่ต้องล็อกอิน)
+-- ---------------------------------------------------------------------
+
+-- ข้อมูลที่หน้าเช็คอินต้องใช้: คาบปัจจุบัน สถานี รายชื่อ คำถาม (ไม่มีเฉลย) และสถานะของนักเรียนคนนั้น
+create or replace function public.student_context(p_student_id bigint default null)
+returns json language plpgsql stable security definer set search_path = public as $$
+declare s public.class_sessions;
+begin
+  s := public.active_session();
+  return json_build_object(
+    'server_now', now(),
+    'session', case when s.id is null then null else json_build_object(
+        'id', s.id, 'title', s.title, 'status', s.status,
+        'current_round', s.current_round, 'round_minutes', s.round_minutes,
+        'round_started_at', s.round_started_at) end,
+    'stations', (select coalesce(json_agg(json_build_object(
+        'id', id, 'name', name, 'subtitle', subtitle, 'mode', mode,
+        'evidence_kind', evidence_kind, 'evidence_prompt', evidence_prompt) order by id), '[]'::json)
+        from public.stations),
+    'students', (select coalesce(json_agg(json_build_object(
+        'id', id, 'number', number, 'name', name, 'group_no', group_no) order by group_no, number), '[]'::json)
+        from public.students where active),
+    'questions', (select coalesce(json_agg(json_build_object(
+        'id', id, 'question', question, 'choices', choices) order by position, id), '[]'::json)
+        from public.exit_ticket_questions where active),
+    'my_checkins', (select coalesce(json_agg(json_build_object(
+        'id', c.id, 'station_id', c.station_id, 'round', c.round, 'status', c.status,
+        'score', c.score, 'max_score', c.max_score)), '[]'::json)
+        from public.checkins c
+        where p_student_id is not null and s.id is not null
+          and c.session_id = s.id and c.student_id = p_student_id)
+  );
+end;
+$$;
+
+create or replace function public.student_check_in(p_student_id bigint, p_station_id int, p_code text)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  s   public.class_sessions;
+  st  public.students;
+  c   public.checkins;
+  exp int;
+begin
+  select * into s from public.class_sessions
+   where status = 'running' order by created_at desc limit 1;
+  if not found then
+    raise exception 'ยังไม่เริ่มรอบกิจกรรม รอครูกดเริ่มรอบก่อนนะ';
+  end if;
+
+  select * into st from public.students where id = p_student_id and active;
+  if not found then
+    raise exception 'ไม่พบชื่อนักเรียนในระบบ';
+  end if;
+
+  if not exists (select 1 from public.station_codes
+                  where session_id = s.id and round = s.current_round
+                    and station_id = p_station_id and code = trim(coalesce(p_code, ''))) then
+    raise exception 'รหัสสถานีไม่ถูกต้อง ลองดูรหัสที่สถานีอีกครั้ง';
+  end if;
+
+  exp := public.expected_station(st.group_no, s.current_round);
+  if exp <> p_station_id then
+    raise exception 'รอบนี้กลุ่ม % ต้องอยู่ที่ Station %', st.group_no, exp;
+  end if;
+
+  insert into public.checkins (session_id, student_id, station_id, round)
+  values (s.id, st.id, p_station_id, s.current_round)
+  on conflict (session_id, student_id, station_id) do update set round = public.checkins.round
+  returning * into c;
+
+  return json_build_object('checkin_id', c.id, 'status', c.status,
+                           'score', c.score, 'max_score', c.max_score);
+end;
+$$;
+
+-- ตรวจว่า checkin เป็นของนักเรียนคนนี้ และรหัสสถานีของรอบนั้นถูกต้อง
+create or replace function public._verify_checkin(p_checkin_id bigint, p_student_id bigint, p_code text)
+returns public.checkins language plpgsql stable security definer set search_path = public as $$
+declare c public.checkins;
+begin
+  select * into c from public.checkins where id = p_checkin_id and student_id = p_student_id;
+  if not found then
+    raise exception 'ไม่พบการเช็คอินนี้ ลองเช็คอินใหม่อีกครั้ง';
+  end if;
+  if not exists (select 1 from public.class_sessions where id = c.session_id and status = 'running') then
+    raise exception 'คาบเรียนนี้ปิดแล้ว';
+  end if;
+  if not exists (select 1 from public.station_codes
+                  where session_id = c.session_id and round = c.round
+                    and station_id = c.station_id and code = trim(coalesce(p_code, ''))) then
+    raise exception 'รหัสสถานีไม่ถูกต้อง';
+  end if;
+  return c;
+end;
+$$;
+
+-- Station 1 และ 2: ส่งหลักฐานเป็นข้อความ/คะแนน
+create or replace function public.student_submit_evidence(
+  p_checkin_id bigint, p_student_id bigint, p_code text, p_evidence text, p_score int default null)
+returns json language plpgsql security definer set search_path = public as $$
+declare c public.checkins; k text;
+begin
+  c := public._verify_checkin(p_checkin_id, p_student_id, p_code);
+  select evidence_kind into k from public.stations where id = c.station_id;
+  if k = 'exit_ticket' then
+    raise exception 'สถานีนี้ต้องส่ง Exit Ticket';
+  end if;
+  if length(trim(coalesce(p_evidence, ''))) = 0 then
+    raise exception 'กรุณากรอกหลักฐานก่อนส่ง';
+  end if;
+  update public.checkins
+     set evidence = left(trim(p_evidence), 1000),
+         score = case when p_score is null then null else greatest(0, least(p_score, 100000)) end,
+         status = 'passed',
+         completed_at = coalesce(completed_at, now())
+   where id = c.id
+  returning * into c;
+  return json_build_object('status', c.status, 'score', c.score);
+end;
+$$;
+
+-- Station 3: ส่ง Exit Ticket ตรวจคะแนนที่เซิร์ฟเวอร์ ส่งได้ครั้งเดียว
+-- p_answers = {"<question_id>": <answer_index>, ...}
+create or replace function public.student_submit_exit_ticket(
+  p_checkin_id bigint, p_student_id bigint, p_code text, p_answers jsonb)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  c public.checkins; k text; q record; ans int; total int := 0; correct int := 0;
+begin
+  c := public._verify_checkin(p_checkin_id, p_student_id, p_code);
+  select evidence_kind into k from public.stations where id = c.station_id;
+  if k <> 'exit_ticket' then
+    raise exception 'สถานีนี้ไม่มี Exit Ticket';
+  end if;
+  if c.status = 'passed' then
+    raise exception 'ส่ง Exit Ticket ไปแล้ว';
+  end if;
+
+  for q in select * from public.exit_ticket_questions where active order by position, id loop
+    total := total + 1;
+    ans := nullif(p_answers ->> q.id::text, '')::int;
+    if ans is null then
+      raise exception 'ยังตอบไม่ครบทุกข้อ';
+    end if;
+    insert into public.exit_ticket_answers (checkin_id, question_id, answer_index, is_correct)
+    values (c.id, q.id, ans, ans = q.correct_index)
+    on conflict (checkin_id, question_id) do update
+      set answer_index = excluded.answer_index, is_correct = excluded.is_correct;
+    if ans = q.correct_index then correct := correct + 1; end if;
+  end loop;
+
+  update public.checkins
+     set score = correct, max_score = total,
+         evidence = format('Exit Ticket %s/%s', correct, total),
+         status = 'passed', completed_at = now()
+   where id = c.id
+  returning * into c;
+
+  return json_build_object('status', c.status, 'score', c.score, 'max_score', c.max_score);
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- Teacher functions
+-- ---------------------------------------------------------------------
+
+create or replace function public.teacher_new_session(p_title text default null)
+returns public.class_sessions language plpgsql security definer set search_path = public as $$
+declare s public.class_sessions;
+begin
+  if not public.is_teacher() then raise exception 'ต้องเป็นครูเท่านั้น'; end if;
+  update public.class_sessions set status = 'ended' where status <> 'ended';
+  insert into public.class_sessions (title)
+  values (coalesce(nullif(trim(p_title), ''), 'คาบเรียน ' || to_char(now() at time zone 'Asia/Bangkok', 'DD/MM/YYYY HH24:MI')))
+  returning * into s;
+  return s;
+end;
+$$;
+
+create or replace function public.teacher_next_round(p_session_id uuid)
+returns public.class_sessions language plpgsql security definer set search_path = public as $$
+declare s public.class_sessions; i int;
+begin
+  if not public.is_teacher() then raise exception 'ต้องเป็นครูเท่านั้น'; end if;
+  select * into s from public.class_sessions where id = p_session_id for update;
+  if not found then raise exception 'ไม่พบคาบเรียน'; end if;
+  if s.status = 'ended' then raise exception 'คาบเรียนนี้จบแล้ว'; end if;
+  if s.current_round >= 3 then raise exception 'ครบ 3 รอบแล้ว'; end if;
+
+  update public.class_sessions
+     set current_round = current_round + 1, status = 'running', round_started_at = now()
+   where id = s.id
+  returning * into s;
+
+  for i in 1..3 loop
+    insert into public.station_codes (session_id, round, station_id, code)
+    values (s.id, s.current_round, i, lpad((floor(random() * 10000))::int::text, 4, '0'))
+    on conflict do nothing;
+  end loop;
+  return s;
+end;
+$$;
+
+-- เปลี่ยนรอบอัตโนมัติเมื่อหมดเวลา (หน้าเว็บทุกหน้าเรียกได้ แต่จะเปลี่ยนเฉพาะเมื่อหมดเวลาจริง)
+-- เวลาเริ่มรอบใหม่ = เวลาเริ่มรอบเดิม + round_minutes เวลาจึงไม่เลื่อนสะสม
+-- รอบที่ 3 หมดเวลาแล้วจะไม่ทำอะไร รอครูกด "จบคาบ" เอง
+create or replace function public.auto_advance()
+returns void language plpgsql security definer set search_path = public as $$
+declare s public.class_sessions; i int;
+begin
+  select * into s from public.class_sessions
+   where status = 'running' and current_round between 1 and 2
+     and round_started_at + make_interval(mins => round_minutes) <= now()
+   order by created_at desc limit 1
+   for update skip locked;
+  if not found then return; end if;
+
+  while s.current_round < 3
+        and s.round_started_at + make_interval(mins => s.round_minutes) <= now() loop
+    s.current_round    := s.current_round + 1;
+    s.round_started_at := s.round_started_at + make_interval(mins => s.round_minutes);
+    for i in 1..3 loop
+      insert into public.station_codes (session_id, round, station_id, code)
+      values (s.id, s.current_round, i, lpad((floor(random() * 10000))::int::text, 4, '0'))
+      on conflict do nothing;
+    end loop;
+  end loop;
+
+  update public.class_sessions
+     set current_round = s.current_round, round_started_at = s.round_started_at
+   where id = s.id;
+end;
+$$;
+
+create or replace function public.teacher_end_session(p_session_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_teacher() then raise exception 'ต้องเป็นครูเท่านั้น'; end if;
+  update public.class_sessions set status = 'ended' where id = p_session_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- Grants
+-- ---------------------------------------------------------------------
+
+revoke all on function public.student_context(bigint)                              from public;
+revoke all on function public.student_check_in(bigint, int, text)                  from public;
+revoke all on function public._verify_checkin(bigint, bigint, text)                from public, anon, authenticated;
+revoke all on function public.student_submit_evidence(bigint, bigint, text, text, int) from public;
+revoke all on function public.student_submit_exit_ticket(bigint, bigint, text, jsonb)  from public;
+revoke all on function public.teacher_new_session(text)  from public, anon;
+revoke all on function public.teacher_next_round(uuid)   from public, anon;
+revoke all on function public.teacher_end_session(uuid)  from public, anon;
+revoke all on function public.active_session()           from public, anon;
+revoke all on function public.auto_advance()             from public;
+
+grant execute on function public.student_context(bigint)                              to anon, authenticated;
+grant execute on function public.student_check_in(bigint, int, text)                  to anon, authenticated;
+grant execute on function public.student_submit_evidence(bigint, bigint, text, text, int) to anon, authenticated;
+grant execute on function public.student_submit_exit_ticket(bigint, bigint, text, jsonb)  to anon, authenticated;
+grant execute on function public.teacher_new_session(text) to authenticated;
+grant execute on function public.teacher_next_round(uuid)  to authenticated;
+grant execute on function public.teacher_end_session(uuid) to authenticated;
+grant execute on function public.is_teacher()              to authenticated;
+grant execute on function public.auto_advance()            to anon, authenticated;
+
+-- Realtime สำหรับ Dashboard ของครู
+do $$
+begin
+  begin alter publication supabase_realtime add table public.checkins;       exception when others then null; end;
+  begin alter publication supabase_realtime add table public.class_sessions; exception when others then null; end;
+  begin alter publication supabase_realtime add table public.station_codes;  exception when others then null; end;
+  begin alter publication supabase_realtime add table public.students;       exception when others then null; end;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- ข้อมูลเริ่มต้น
+-- ---------------------------------------------------------------------
+
+insert into public.stations (id, name, subtitle, mode, evidence_kind, evidence_prompt) values
+ (1, 'ชั่ง (มันส์) เถอะ Station', 'Teacher-led discussion · PhET Colorado', 'Face-to-Face', 'text',
+     'จากการทดลองตาชั่งใน PhET ให้เขียนสมการที่ได้ และค่า x ที่ทำให้ตาชั่งสมดุล'),
+ (2, 'Bee Math Game Station', 'เกมสมการเชิงเส้นตัวแปรเดียว · Bee Math', 'Online', 'score',
+     'กรอกคะแนนที่ได้จากเกม Bee Math และด่านที่เล่นถึง'),
+ (3, 'สมการนี้มีรัก Station', 'เรียนด้วยตนเองผ่าน Bee Book · Exit Ticket', 'Online', 'exit_ticket',
+     'อ่าน Bee Book ให้จบ แล้วทำ Exit Ticket');
+
+-- Exit Ticket (ร่าง) แก้ได้ที่ Table Editor > exit_ticket_questions
+-- correct_index เริ่มนับจาก 0
+insert into public.exit_ticket_questions (position, question, choices, correct_index) values
+ (1, 'คำตอบของสมการ 2x + 5 = 19 คือข้อใด',
+     '["x = 7", "x = 12", "x = 24", "x = 5"]', 0),
+ (2, 'คำตอบของสมการ 5x − 8 = 3x + 4 คือข้อใด',
+     '["x = 2", "x = −2", "x = 6", "x = 12"]', 2),
+ (3, 'ซื้อปากกา 3 ด้าม ราคาด้ามละ x บาท จ่ายเงิน 100 บาท ได้เงินทอน 25 บาท ข้อใดเป็นสมการที่ถูกต้อง',
+     '["3x − 25 = 100", "3x + 25 = 100", "x + 25 = 100", "3x = 125"]', 1);
+
+-- รายชื่อนักเรียนตัวอย่าง 14 คน (กลุ่ม 1 = 5 คน, กลุ่ม 2 = 5 คน, กลุ่ม 3 = 4 คน)
+-- แก้ชื่อจริงได้ที่หน้า Dashboard > แท็บ "รายชื่อนักเรียน"
+insert into public.students (number, name, group_no)
+select n, 'นักเรียน ' || n, case when n <= 5 then 1 when n <= 10 then 2 else 3 end
+from generate_series(1, 14) as n;
+
+-- =====================================================================
+-- สำคัญ: ใส่อีเมลครูที่ใช้ล็อกอิน แล้ว Run บรรทัดนี้ (แก้อีเมลก่อน)
+-- =====================================================================
+insert into public.teachers (email) values ('teacher@example.com');
