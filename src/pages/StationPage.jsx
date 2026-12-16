@@ -68,17 +68,17 @@ export default function StationPage() {
             <Link to="/" className="b-brand" aria-label="กลับหน้าแรก"><BeeLogo size={28} /><div><b>Bee Math</b></div></Link>
             {session?.status === 'running' && <span className="bs-round mono">รอบที่ {session.current_round}/3</span>}
           </div>
+          <h1>{station?.name || '…'}</h1>
           <div className="bs-tag">
             <StationHex color={bee.color} size={22} />
             <b className="mono">S{stationId}</b>
             {station && <span className="mono">{station.mode}</span>}
           </div>
-          <h1>{station?.name || '...'}</h1>
           {station?.subtitle && <p>{station.subtitle}</p>}
           {session?.status === 'running' && (
             <div className="bs-timer">
               <b className={'mono' + (timeUp ? ' over' : remaining !== null && remaining < 60000 ? ' soon' : '')}><Digits text={remaining === null ? '--:--' : fmtClock(remaining)} /></b>
-              <div className="b-track"><i style={{ width: `${remaining === null ? 0 : Math.min(100, Math.max(0, 100 - (remaining / (session.round_minutes * 60000)) * 100))}%` }} /></div>
+              <div className="b-track"><i style={{ transform: `scaleX(${remaining === null ? 0 : Math.min(1, Math.max(0, 1 - remaining / (session.round_minutes * 60000)))})` }} /></div>
             </div>
           )}
         </div>
@@ -87,7 +87,7 @@ export default function StationPage() {
       <main className="wrap narrow">
         {loadErr && <div className="alert">เชื่อมต่อไม่ได้: {loadErr}</div>}
         {!ctx ? (
-          <p className="muted center">กำลังโหลด...</p>
+          <p className="muted center">กำลังโหลด…</p>
         ) : !student ? (
           <PickStudent students={ctx.students} onPick={setStudentId} />
         ) : (
@@ -265,7 +265,7 @@ function CheckIn({ stationId, student, onDone }) {
       </div>
       {err && <div className="alert">{err}</div>}
       <button className="btn primary block" disabled={busy || code.length !== 4}>
-        {busy ? 'กำลังเช็คอิน...' : 'เข้าสถานี'}
+        {busy ? 'กำลังเช็คอิน…' : 'เข้าสถานี'}
       </button>
     </form>
   )
@@ -305,7 +305,7 @@ function Evidence({ station, student, local, onDone }) {
         <textarea rows={isScore ? 2 : 4} value={text} onChange={(e) => setText(e.target.value)} maxLength={500} />
       </label>
       {err && <div className="alert">{err}</div>}
-      <button className="btn primary block" disabled={busy || !ok}>{busy ? 'กำลังส่ง...' : 'ส่งหลักฐาน'}</button>
+      <button className="btn primary block" disabled={busy || !ok}>{busy ? 'กำลังส่ง…' : 'ส่งหลักฐาน'}</button>
     </form>
   )
 }
@@ -343,7 +343,7 @@ function ExitTicket({ ctx, student, local, onDone }) {
         </fieldset>
       ))}
       {err && <div className="alert">{err}</div>}
-      <button className="btn primary block" disabled={busy || !all}>{busy ? 'กำลังส่ง...' : 'ส่ง Exit Ticket'}</button>
+      <button className="btn primary block" disabled={busy || !all}>{busy ? 'กำลังส่ง…' : 'ส่ง Exit Ticket'}</button>
     </form>
   )
 }
@@ -357,7 +357,7 @@ function MoveBar({ to, title, note }) {
         {note && <span>{note}</span>}
       </div>
       <Link to={`/station/${to}`} className="bs-go">
-        <StationHex color="#fff" size={20} />ไป Station {to}<span aria-hidden="true">→</span>
+        <StationHex color="#fff" size={20} />ไป Station {to}
       </Link>
     </div>
   )
@@ -366,7 +366,7 @@ function MoveBar({ to, title, note }) {
 function NextButton({ to }) {
   return (
     <Link to={`/station/${to}`} className="bs-go block" style={{ '--to': BEE[to].color }}>
-      <StationHex color="#fff" size={22} />ไป Station {to}<span aria-hidden="true">→</span>
+      <StationHex color="#fff" size={22} />ไป Station {to}
     </Link>
   )
 }

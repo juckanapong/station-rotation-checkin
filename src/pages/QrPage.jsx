@@ -22,7 +22,7 @@ export default function QrPage() {
     <div className="bee qr-bee">
       <div className="no-print qr-bar">
         <div className="qr-bar-in">
-          <Link to="/teacher" className="b-brand" style={{ textDecoration: 'none' }}><BeeLogo /><div><b>Bee Math</b><small>STATION ROTATION</small></div></Link>
+          <Link to="/teacher" className="b-brand" style={{ textDecoration: 'none' }}><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></Link>
           <span className="muted small" style={{ flex: 1 }}>พิมพ์แล้วติดไว้ที่แต่ละสถานี (1 หน้า ต่อ 1 สถานี)</span>
           <Link to="/teacher" className="btn">← กลับ Dashboard</Link>
           <button className="btn primary" onClick={() => window.print()}>พิมพ์</button>
@@ -31,8 +31,8 @@ export default function QrPage() {
       {[1, 2, 3].map((i) => (
         <section key={i} className="qr-sheet" style={{ '--c': BEE[i].color, '--soft': BEE[i].soft, '--line-c': BEE[i].line }}>
           <div className="qr-brand"><BeeLogo size={30} /><b className="kanit">Bee Math</b><span>Station Rotation</span></div>
-          <div className="qr-tag mono"><StationHex color={BEE[i].color} size={24} />S{i}<span>{INFO[i].mode}</span></div>
           <h1>{INFO[i].name}</h1>
+          <div className="qr-tag mono"><StationHex color={BEE[i].color} size={24} />S{i}<span>{INFO[i].mode}</span></div>
           <div className="qr-img">{imgs[i] && <img src={imgs[i]} alt={`QR Code Station ${i}`} />}</div>
           <p>สแกนเพื่อเช็คอิน แล้วกรอกรหัสสถานีของรอบนี้</p>
           <div className="qr-slots" aria-label="ช่องเขียนรหัสรอบนี้">

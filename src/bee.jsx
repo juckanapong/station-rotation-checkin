@@ -38,7 +38,7 @@ export function RoundMarks({ round, pct, className = 'b-marks' }) {
   return (
     <span className={className} aria-hidden="true">
       {[1, 2, 3].map((r) => (
-        <i key={r}><u style={{ width: r < round ? '100%' : r === round ? `${pct}%` : 0 }} /></i>
+        <i key={r}><u style={{ transform: `scaleX(${r < round ? 1 : r === round ? pct / 100 : 0})` }} /></i>
       ))}
     </span>
   )

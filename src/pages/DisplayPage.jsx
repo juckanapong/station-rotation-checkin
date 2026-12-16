@@ -73,7 +73,7 @@ export default function DisplayPage() {
           <div className="dsp-code mono">{code || '----'}</div>
           <div className="dsp-timer">
             <b className={'mono' + (timeUp ? ' over' : '')}>{endsAt ? <Digits text={fmtClock(endsAt - now)} /> : ''}</b>
-            <div className="dsp-track"><i style={{ width: pct + '%' }} /></div>
+            <div className="dsp-track"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
           </div>
         </>
       ) : <div className="dsp-wait kanit">รอครูเริ่มรอบ</div>}

@@ -25,9 +25,9 @@ export default function TeacherPage() {
   }, [session])
 
   let body
-  if (session === undefined) body = <p className="wrap muted">กำลังโหลด...</p>
+  if (session === undefined) body = <p className="wrap muted">กำลังโหลด…</p>
   else if (!session) body = <Login />
-  else if (isTeacher === null) body = <p className="wrap muted">กำลังตรวจสิทธิ์...</p>
+  else if (isTeacher === null) body = <p className="wrap muted">กำลังตรวจสิทธิ์…</p>
   else if (!isTeacher) {
     body = (
       <div className="wrap narrow">
@@ -70,7 +70,7 @@ function Login() {
         <label className="field">อีเมล<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
         <label className="field">รหัสผ่าน<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></label>
         {err && <div className="alert">{err}</div>}
-        <button className="btn primary block" disabled={busy} style={{ justifyContent: 'center' }}>{busy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}</button>
+        <button className="btn primary block" disabled={busy} style={{ justifyContent: 'center' }}>{busy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}</button>
       </form>
     </div>
   )
@@ -155,7 +155,7 @@ function Dashboard({ email }) {
       </header>
       <main className="b-main">
         {err && <div className="alert">{err}</div>}
-        {!d ? <p className="muted">กำลังโหลดข้อมูล...</p>
+        {!d ? <p className="muted">กำลังโหลดข้อมูล…</p>
           : tab === 'dash' ? <DashView d={d} reload={reload} />
           : <StudentsView students={d.students} reload={reload} />}
       </main>
@@ -299,7 +299,7 @@ function DashView({ d, reload }) {
           {(running || status === 'waiting') && (
             <div>
               <div className={'mono b-timer' + (timeUp ? ' over' : running && remaining < 60000 ? ' soon' : '')} role="timer" aria-live="off"><Digits text={timerText} /></div>
-              <div className={'b-track' + (running && !timeUp && remaining < 60000 ? ' soon' : '')}><i style={{ width: roundPct + '%' }} /></div>
+              <div className={'b-track' + (running && !timeUp && remaining < 60000 ? ' soon' : '')}><i style={{ transform: `scaleX(${roundPct / 100})` }} /></div>
               {running && (
                 <div className="b-track-lbl lbl">
                   <span>เริ่ม {clockAt(startMs)}</span>
@@ -416,7 +416,7 @@ function DashView({ d, reload }) {
               return (
                 <div key={g} className="b-bar-row">
                   <span>กลุ่ม {g} <small className="mono muted">{list.length} คน</small></span>
-                  <div className="b-bar"><i style={{ width: pct + '%' }} /></div>
+                  <div className="b-bar"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
                   <b className="mono" style={{ textAlign: 'right' }}>{pct}%</b>
                 </div>
               )
@@ -435,7 +435,7 @@ function DashView({ d, reload }) {
                 {perQ.map(({ q, pct }, i) => (
                   <div key={q.id} className="b-q">
                     <div className="b-q-top"><span title={q.question}>ข้อ {i + 1} · {q.question}</span><b className="mono">{pct}%</b></div>
-                    <div className="b-bar green"><i style={{ width: pct + '%' }} /></div>
+                    <div className="b-bar green"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
                   </div>
                 ))}
                 <p className="muted small" style={{ margin: '4px 0 0' }}>% คือสัดส่วนคนที่ตอบถูกในแต่ละข้อ</p>
@@ -458,7 +458,7 @@ function DashView({ d, reload }) {
             <div className="b-lanes">
               <span />
               {[1, 2, 3].map((r) => (
-                <span key={r} className="lbl" style={r === round && running ? { color: '#1e1a12' } : undefined}>
+                <span key={r} className="lbl" style={r === round && running ? { color: 'var(--ink)' } : undefined}>
                   รอบ {r}{r === round && running ? ' · ตอนนี้' : r < round ? ' · จบแล้ว' : startMs ? ` · ${clockAt(startMs + (r - round) * minutes * 60000)}` : ''}
                 </span>
               ))}
@@ -475,7 +475,7 @@ function DashView({ d, reload }) {
                       : `ผ่าน ${passed}/${members.length}`
                     return (
                       <div key={`${g}-${r}`} className={`b-seg ${state}`} style={stVars(st)}>
-                        {state === 'now' && <i className="fill" style={{ width: members.length ? `${(passed / members.length) * 100}%` : 0 }} />}
+                        {state === 'now' && <i className="fill" style={{ transform: `scaleX(${members.length ? passed / members.length : 0})` }} />}
                         <div className="b-seg-top"><b className="mono">S{st}</b><span>{label}</span></div>
                         <div className="b-seg-name">{BEE[st].short}</div>
                         {state === 'now' && <i className="now-line" style={{ left: `${roundPct}%` }} />}

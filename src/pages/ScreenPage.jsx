@@ -69,7 +69,7 @@ export default function ScreenPage() {
   const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())
 
   if (!d || !running) {
-    const [title, sub] = !d ? ['กำลังโหลด...', '']
+    const [title, sub] = !d ? ['กำลังโหลดâ¦', '']
       : !s || s.status === 'ended' ? ['Bee Math Station Rotation', 'รอครูเริ่มคาบเรียน']
       : ['เตรียมตัวให้พร้อม', 'สแกน QR ที่สถานี แล้วเลือกชื่อของตัวเองรอไว้']
     return (
@@ -101,7 +101,7 @@ export default function ScreenPage() {
       <div className="sc-mid">
         <div className="sc-timer-wrap">
           <div className={'mono sc-timer' + (timeUp ? ' over' : remaining < 60000 ? ' soon' : '')} role="timer"><Digits text={fmtClock(remaining)} /></div>
-          <div className="sc-track"><i style={{ width: pct + '%' }} /></div>
+          <div className="sc-track"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
         </div>
         <div className="sc-next">
           <div className="sc-next-lbl mono">{showNext ? `รอบ ${round + 1} เริ่มเอง ${clockAt(endsAt)}` : `รอบสุดท้าย · หมดเวลา ${clockAt(endsAt)}`}</div>
