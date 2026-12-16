@@ -251,7 +251,7 @@ function Evidence({ station, student, local, onDone }) {
   const [err, setErr] = useState('')
   async function submit(e) {
     e.preventDefault()
-    if (isScore && !/^\d{1,6}$/.test(score)) return setErr('กรอกคะแนนเป็นจำนวนเต็ม เช่น 12')
+    if (isScore && !/^\d{1,6}$/.test(score)) return setErr('กรอกคะแนนเป็นจำนวนเต็ม ไม่มีจุดทศนิยม เช่น 12')
     setBusy(true); setErr('')
     const evidence = isScore ? `คะแนน ${score}${text.trim() ? ` · ${text.trim()}` : ''}` : text
     const { error } = await supabase.rpc('student_submit_evidence', {
@@ -270,7 +270,7 @@ function Evidence({ station, student, local, onDone }) {
       <p>{station?.evidence_prompt}</p>
       {isScore && (
         <label className="field">คะแนนที่ได้
-          <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} autoComplete="off" value={score} onChange={(e) => setScore(e.target.value.replace(/\D/g, ''))} placeholder="เช่น 12" />
+          <input type="text" inputMode="numeric" maxLength={8} autoComplete="off" value={score} onChange={(e) => setScore(e.target.value.trim())} placeholder="เช่น 12" />
         </label>
       )}
       <label className="field">{isScore ? 'ด่านที่เล่นถึง / หมายเหตุ' : 'คำตอบของฉัน'}
