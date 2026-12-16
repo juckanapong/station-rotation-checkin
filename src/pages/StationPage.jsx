@@ -149,6 +149,25 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
     </div>
   )
 
+  if (session?.status === 'ended') {
+    return (
+      <>
+        {header}
+        <section className="card center done">
+          <div className="big-icon"><BeeLogo size={64} /></div>
+          <h2>จบกิจกรรมแล้ว</h2>
+          <p>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี</p>
+          <div className="progress-dots">
+            {[1, 2, 3].map((i) => (
+              <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': BEE[i].color }}><StationHex color={passedAll.includes(i) ? '#fff' : BEE[i].color} size={14} />S{i}</span>
+            ))}
+          </div>
+          <p className="muted">{passedAll.length === 3 ? 'ครบทุกสถานี เยี่ยมมาก!' : 'สถานีที่ยังไม่ผ่าน ให้แจ้งครู'}</p>
+        </section>
+      </>
+    )
+  }
+
   if (!session || session.status !== 'running') {
     return (
       <>
@@ -177,7 +196,10 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
   return (
     <>
       {header}
-      {!hasCheckin && exp !== stationId && (
+      {!hasCheckin && mine && (
+        <div className="alert warn">เคยเช็คอินสถานีนี้แล้ว (รอบที่ {mine.round}) กรอกรหัสอีกครั้งเพื่อส่งหลักฐานต่อ ใช้รหัสของรอบนั้นหรือรหัสที่สถานีตอนนี้ก็ได้</div>
+      )}
+      {!hasCheckin && !mine && exp !== stationId && (
         <div className="alert warn">รอบนี้กลุ่ม {student.group_no} ต้องอยู่ที่ <b>Station {exp}</b> นะ</div>
       )}
       {!hasCheckin ? (
@@ -229,11 +251,12 @@ function Evidence({ station, student, local, onDone }) {
   const [err, setErr] = useState('')
   async function submit(e) {
     e.preventDefault()
+    if (isScore && !/^\d{1,6}$/.test(score)) return setErr('กรอกคะแนนเป็นจำนวนเต็ม เช่น 12')
     setBusy(true); setErr('')
     const evidence = isScore ? `คะแนน ${score}${text.trim() ? ` · ${text.trim()}` : ''}` : text
     const { error } = await supabase.rpc('student_submit_evidence', {
       p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code,
-      p_evidence: evidence, p_score: isScore && score !== '' ? Number(score) : null,
+      p_evidence: evidence, p_score: isScore ? parseInt(score, 10) : null,
     })
     setBusy(false)
     if (error) return setErr(errMsg(error))
@@ -247,7 +270,7 @@ function Evidence({ station, student, local, onDone }) {
       <p>{station?.evidence_prompt}</p>
       {isScore && (
         <label className="field">คะแนนที่ได้
-          <input type="number" inputMode="numeric" min="0" value={score} onChange={(e) => setScore(e.target.value)} />
+          <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} autoComplete="off" value={score} onChange={(e) => setScore(e.target.value.replace(/\D/g, ''))} placeholder="เช่น 12" />
         </label>
       )}
       <label className="field">{isScore ? 'ด่านที่เล่นถึง / หมายเหตุ' : 'คำตอบของฉัน'}

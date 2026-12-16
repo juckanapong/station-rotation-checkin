@@ -157,6 +157,11 @@ returns json language plpgsql stable security definer set search_path = public a
 declare s public.class_sessions;
 begin
   s := public.active_session();
+  if s.id is null then
+    select * into s from public.class_sessions
+     where status = 'ended' and created_at > now() - interval '12 hours'
+     order by created_at desc limit 1;
+  end if;
   return json_build_object(
     'server_now', now(),
     'session', case when s.id is null then null else json_build_object(
@@ -202,6 +207,19 @@ begin
     raise exception 'ไม่พบชื่อนักเรียนในระบบ';
   end if;
 
+  -- เคยเช็คอินสถานีนี้แล้ว (เช่น เปลี่ยนเครื่อง): ให้กลับเข้ามาส่งหลักฐานต่อได้
+  select * into c from public.checkins
+   where session_id = s.id and student_id = st.id and station_id = p_station_id;
+  if found then
+    if not exists (select 1 from public.station_codes
+                    where session_id = s.id and round in (c.round, s.current_round)
+                      and station_id = p_station_id and code = trim(coalesce(p_code, ''))) then
+      raise exception 'รหัสสถานีไม่ถูกต้อง ลองดูรหัสที่สถานีอีกครั้ง';
+    end if;
+    return json_build_object('checkin_id', c.id, 'status', c.status,
+                             'score', c.score, 'max_score', c.max_score);
+  end if;
+
   if not exists (select 1 from public.station_codes
                   where session_id = s.id and round = s.current_round
                     and station_id = p_station_id and code = trim(coalesce(p_code, ''))) then
@@ -223,26 +241,28 @@ begin
 end;
 $$;
 
--- ตรวจว่า checkin เป็นของนักเรียนคนนี้ และรหัสสถานีของรอบนั้นถูกต้อง
+-- ตรวจว่า checkin เป็นของนักเรียนคนนี้ และรหัสถูกต้อง (รหัสของรอบที่เช็คอิน หรือรอบปัจจุบัน)
 create or replace function public._verify_checkin(p_checkin_id bigint, p_student_id bigint, p_code text)
 returns public.checkins language plpgsql stable security definer set search_path = public as $$
-declare c public.checkins;
+declare c public.checkins; s public.class_sessions;
 begin
   select * into c from public.checkins where id = p_checkin_id and student_id = p_student_id;
   if not found then
     raise exception 'ไม่พบการเช็คอินนี้ ลองเช็คอินใหม่อีกครั้ง';
   end if;
-  if not exists (select 1 from public.class_sessions where id = c.session_id and status = 'running') then
+  select * into s from public.class_sessions where id = c.session_id and status = 'running';
+  if not found then
     raise exception 'คาบเรียนนี้ปิดแล้ว';
   end if;
   if not exists (select 1 from public.station_codes
-                  where session_id = c.session_id and round = c.round
+                  where session_id = c.session_id and round in (c.round, s.current_round)
                     and station_id = c.station_id and code = trim(coalesce(p_code, ''))) then
     raise exception 'รหัสสถานีไม่ถูกต้อง';
   end if;
   return c;
 end;
 $$;
+
 
 -- Station 1 และ 2: ส่งหลักฐานเป็นข้อความ/คะแนน
 create or replace function public.student_submit_evidence(
