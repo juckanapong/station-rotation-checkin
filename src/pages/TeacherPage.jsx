@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN } from '../config'
 import { useNow } from '../hooks'
-import { BeeLogo, Hex, StationHex, RoundMarks, Check, Digits } from '../bee.jsx'
+import { BeeLogo, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
 const fmtDur = (ms) => fmtClock(ms)
@@ -25,9 +25,9 @@ export default function TeacherPage() {
   }, [session])
 
   let body
-  if (session === undefined) body = <p className="wrap muted">กำลังโหลด…</p>
+  if (session === undefined) body = <div className="wrap narrow" style={{ paddingTop: 60 }}><Skeleton className="card" /></div>
   else if (!session) body = <Login />
-  else if (isTeacher === null) body = <p className="wrap muted">กำลังตรวจสิทธิ์…</p>
+  else if (isTeacher === null) body = <div className="wrap narrow" style={{ paddingTop: 60 }}><Skeleton className="card" label="กำลังตรวจสิทธิ์" /></div>
   else if (!isTeacher) {
     body = (
       <div className="wrap narrow">
@@ -55,22 +55,39 @@ function Login() {
   const [pw, setPw] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [show, setShow] = useState(false)
   async function submit(e) {
     e.preventDefault()
+    if (!email.trim() || !pw) return setErr('กรอกอีเมลและรหัสผ่านให้ครบ')
     setBusy(true); setErr('')
     const { error } = await supabase.auth.signInWithPassword({ email, password: pw })
     setBusy(false)
     if (error) setErr(loginMsg(error))
   }
   return (
-    <div className="wrap narrow" style={{ paddingTop: 60 }}>
-      <form className="card" onSubmit={submit}>
-        <div className="b-brand" style={{ marginBottom: 12 }}><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
+    <div className="lg">
+      <section className="lg-side" aria-label="Bee Math Station Rotation">
+        <Link to="/" className="b-brand" style={{ textDecoration: 'none' }}><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></Link>
+        <h2 className="lg-h">3 สถานี 3 กลุ่ม หมุนครบในคาบเดียว</h2>
+        <RotationMap caption="ครูเริ่มคาบ แล้วระบบเปลี่ยนรอบและรหัสให้ทุก 15 นาที" />
+      </section>
+      <form className="card lg-form" onSubmit={submit} aria-describedby={err ? 'login-err' : undefined}>
         <h1 className="title">เข้าสู่ระบบครู</h1>
-        <label className="field">อีเมล<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
-        <label className="field">รหัสผ่าน<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></label>
-        {err && <div className="alert">{err}</div>}
+        <label className="field">อีเมล<input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setErr('') }} autoComplete="email" /></label>
+        <label className="field">รหัสผ่าน
+          <span className="pw">
+            <input type={show ? 'text' : 'password'} value={pw} onChange={(e) => { setPw(e.target.value); setErr('') }} autoComplete="current-password" />
+            <button type="button" className="pw-eye" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}>
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6S1.5 10 1.5 10Z" /><circle cx="10" cy="10" r="2.6" />
+                {show && <path d="M3 17L17 3" />}
+              </svg>
+            </button>
+          </span>
+        </label>
+        {err && <div className="alert" id="login-err" role="alert">{err}</div>}
         <button className="btn primary block" disabled={busy} style={{ justifyContent: 'center' }}>{busy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}</button>
+        <Link to="/" className="lg-back">กลับหน้าแรก</Link>
       </form>
     </div>
   )
@@ -132,6 +149,7 @@ function useTeacherData() {
 function Dashboard({ email }) {
   const { d, err, reload } = useTeacherData()
   const [tab, setTab] = useState('dash')
+  const [toast, toastNode] = useToast()
 
   return (
     <div className="bee">
@@ -155,17 +173,18 @@ function Dashboard({ email }) {
       </header>
       <main className="b-main">
         {err && <div className="alert">{err}</div>}
-        {!d ? <p className="muted">กำลังโหลดข้อมูล…</p>
-          : tab === 'dash' ? <DashView d={d} reload={reload} />
+        {!d ? <Skeleton className="panel" rows={[40, 90, 75, 60]} label="กำลังโหลดข้อมูล" />
+          : tab === 'dash' ? <DashView d={d} reload={reload} toast={toast} />
           : <StudentsView students={d.students} reload={reload} />}
       </main>
+      {toastNode}
     </div>
   )
 }
 
 // ---------------------------------------------------------------------
 
-function DashView({ d, reload }) {
+function DashView({ d, reload, toast }) {
   const { session, students, stations, checkins, codes, questions, answers } = d
   const now = useNow()
   const [busy, setBusy] = useState(false)
@@ -200,16 +219,17 @@ function DashView({ d, reload }) {
     if (timeUp && round < 3) advanceIfDue(session, now).then((ok) => ok && reload())
   }, [timeUp, round, session, now, reload])
 
-  async function run(fn) {
+  async function run(fn, okText) {
     setBusy(true); setMsg(''); setAsk(false)
     const { error } = await fn()
     setBusy(false)
     if (error) setMsg(errMsg(error))
+    else if (okText) toast(okText)
     reload()
   }
-  const newSession = () => run(() => supabase.rpc('teacher_new_session', { p_title: null }))
-  const nextRound = () => run(() => supabase.rpc('teacher_next_round', { p_session_id: session.id }))
-  const endSession = () => run(() => supabase.rpc('teacher_end_session', { p_session_id: session.id }))
+  const newSession = () => run(() => supabase.rpc('teacher_new_session', { p_title: null }), 'เริ่มคาบใหม่แล้ว')
+  const nextRound = () => run(() => supabase.rpc('teacher_next_round', { p_session_id: session.id }), `เริ่มรอบที่ ${round + 1} แล้ว รหัสใหม่ขึ้นบนจอห้องเรียน`)
+  const endSession = () => run(() => supabase.rpc('teacher_end_session', { p_session_id: session.id }), 'จบคาบแล้ว')
 
   const here = (s) => byKey[`${s.id}-${expectedStation(s.group_no, round)}`]
   const alertOn = running && elapsedMin >= ALERT_AFTER_MIN
@@ -270,6 +290,7 @@ function DashView({ d, reload }) {
     a.download = `station-rotation-${new Date().toLocaleDateString('sv-SE')}.csv`
     a.click()
     URL.revokeObjectURL(a.href)
+    toast(`ดาวน์โหลดไฟล์ ${a.download} แล้ว`)
   }
 
   // ข้อความส่วนหัวตามสถานะคาบ
@@ -322,7 +343,7 @@ function DashView({ d, reload }) {
               : <button className="btn" disabled={busy} onClick={() => setAsk(true)}>จบคาบ</button>)}
             <button className="btn ghost" onClick={exportCsv} disabled={!session}>ดาวน์โหลด CSV</button>
           </div>
-          {msg && <div className="alert">{msg}</div>}
+          {msg && <div className="alert" role="alert">{msg}</div>}
         </div>
 
         <div className="panel b-map">
@@ -496,7 +517,7 @@ function DashView({ d, reload }) {
 
       {detail && (
         <Detail detail={detail} session={session} checkin={byKey[`${detail.student.id}-${detail.stationId}`]}
-          answers={answers} questions={questions} onClose={() => setDetail(null)} reload={reload} />
+          answers={answers} questions={questions} onClose={() => setDetail(null)} reload={reload} toast={toast} />
       )}
     </div>
   )
@@ -527,11 +548,12 @@ function GroupRows({ g, students, byKey, round, lateIds, onCell, passedCount }) 
   )
 }
 
-function Detail({ detail, session, checkin, answers, questions, onClose, reload }) {
+function Detail({ detail, session, checkin, answers, questions, onClose, reload, toast }) {
   const { student, stationId } = detail
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const myAns = checkin ? answers.filter((a) => a.checkin_id === checkin.id) : []
+  const dialog = useDialog(onClose)
 
   async function approve() {
     setBusy(true); setErr('')
@@ -545,6 +567,7 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload 
         })
     setBusy(false)
     if (res.error) return setErr(errMsg(res.error))
+    toast(`อนุมัติ ${student.name} ผ่าน S${stationId} แล้ว`)
     reload(); onClose()
   }
   async function reset() {
@@ -552,15 +575,16 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload 
     const res = await supabase.from('checkins').delete().eq('id', checkin.id)
     setBusy(false)
     if (res.error) return setErr(errMsg(res.error))
+    toast(`รีเซ็ต S${stationId} ของ ${student.name} แล้ว`)
     reload(); onClose()
   }
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="detail-title" tabIndex={-1} ref={dialog}>
         <button className="x" onClick={onClose} aria-label="ปิด">×</button>
         <small className="mono" style={{ color: BEE[stationId].color, fontWeight: 600 }}>S{stationId} · {BEE[stationId].short}</small>
-        <h2>{student.number}. {student.name} <span className="muted">· กลุ่ม {student.group_no}</span></h2>
+        <h2 id="detail-title">{student.number}. {student.name} <span className="muted">· กลุ่ม {student.group_no}</span></h2>
         {!checkin ? <p className="muted">ยังไม่ได้เช็คอินสถานีนี้</p> : (
           <dl className="dl">
             <dt>สถานะ</dt><dd>{checkin.status === 'passed' ? 'ผ่านแล้ว' : 'อยู่ในสถานี'}{checkin.approved_by_teacher && ' (ครูอนุมัติ)'}</dd>
@@ -577,7 +601,7 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload 
             })}
           </ol>
         )}
-        {err && <div className="alert">{err}</div>}
+        {err && <div className="alert" role="alert">{err}</div>}
         {session && session.status !== 'ended' && (
           <div className="actions">
             {checkin?.status !== 'passed' && <button className="btn primary" disabled={busy} onClick={approve}>อนุมัติให้ผ่าน</button>}

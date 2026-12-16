@@ -5,33 +5,10 @@ import TeacherPage from './pages/TeacherPage.jsx'
 import QrPage from './pages/QrPage.jsx'
 import DisplayPage from './pages/DisplayPage.jsx'
 import ScreenPage from './pages/ScreenPage.jsx'
-import { BEE, expectedStation } from './config'
-import { BeeLogo, StationHex } from './bee.jsx'
+import { BEE } from './config'
+import { BeeLogo, StationHex, RotationMap } from './bee.jsx'
 
 const MODE = { 1: 'Face-to-Face', 2: 'Online', 3: 'Online' }
-
-// ตารางหมุนสถานี: กลุ่มไหนอยู่สถานีไหนในแต่ละรอบ (สูตรเดียวกับที่ระบบใช้)
-function RotationMap() {
-  return (
-    <figure className="h-rot" aria-label="ลำดับการหมุนสถานีของแต่ละกลุ่ม">
-      <table>
-        <thead><tr><th scope="col"><span className="sr">กลุ่ม</span></th>{[1, 2, 3].map((r) => <th key={r} scope="col">รอบ {r}</th>)}</tr></thead>
-        <tbody>
-          {[1, 2, 3].map((g) => (
-            <tr key={g}>
-              <th scope="row">กลุ่ม {g}</th>
-              {[1, 2, 3].map((r) => {
-                const st = expectedStation(g, r)
-                return <td key={r}><span className="h-rot-cell" style={{ '--c': BEE[st].color }}>S{st}</span></td>
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <figcaption>รอบละ 15 นาที ระบบเปลี่ยนรอบและรหัสให้เอง</figcaption>
-    </figure>
-  )
-}
 
 function Home() {
   return (

@@ -69,7 +69,7 @@ export default function ScreenPage() {
   const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())
 
   if (!d || !running) {
-    const [title, sub] = !d ? ['กำลังโหลดâ¦', '']
+    const [title, sub] = !d ? ['กำลังโหลด…', '']
       : !s || s.status === 'ended' ? ['Bee Math Station Rotation', 'รอครูเริ่มคาบเรียน']
       : ['เตรียมตัวให้พร้อม', 'สแกน QR ที่สถานี แล้วเลือกชื่อของตัวเองรอไว้']
     return (

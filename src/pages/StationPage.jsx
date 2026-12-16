@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { THEME, BEE, expectedStation, fmtClock } from '../config'
 import { useLocal, useNow } from '../hooks'
-import { BeeLogo, StationHex, Check, Digits } from '../bee.jsx'
+import { BeeLogo, StationHex, Check, Digits, Skeleton } from '../bee.jsx'
 
 const POLL_MS = 5000
 
@@ -87,9 +87,10 @@ export default function StationPage() {
       <main className="wrap narrow">
         {loadErr && <div className="alert">เชื่อมต่อไม่ได้: {loadErr}</div>}
         {!ctx ? (
-          <p className="muted center">กำลังโหลด…</p>
+          <Skeleton className="card" rows={[45, 100, 100]} />
         ) : !student ? (
-          <PickStudent students={ctx.students} onPick={setStudentId} />
+          <PickStudent students={ctx.students} onPick={setStudentId} stationId={stationId}
+            round={session?.status === 'running' ? session.current_round : 0} />
         ) : (
           <StudentFlow
             key={`${session?.id}-${student.id}-${stationId}`}
@@ -106,20 +107,34 @@ export default function StationPage() {
   )
 }
 
-function PickStudent({ students, onPick }) {
+function PickStudent({ students, onPick, stationId, round }) {
   const [group, setGroup] = useState(null)
+  const namesRef = useRef(null)
   const list = students.filter((s) => s.group_no === group)
+  const count = (g) => students.filter((s) => s.group_no === g).length
+  // กลุ่มที่ควรอยู่สถานีนี้ในรอบปัจจุบัน (สูตรเดียวกับที่ระบบใช้)
+  const hereNow = round ? [1, 2, 3].find((g) => expectedStation(g, round) === stationId) : null
+
+  function choose(g) {
+    setGroup(g)
+    // เลื่อนรายชื่อขึ้นมาให้เห็นบนจอมือถือ
+    requestAnimationFrame(() => namesRef.current?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' }))
+  }
+
   return (
-    <section className="card">
+    <section className="card pick">
       <h2>เลือกชื่อของฉัน</h2>
       <p className="muted">ขั้นที่ 1: เลือกกลุ่ม</p>
-      <div className="seg">
+      <div className="seg" role="group" aria-label="กลุ่ม">
         {[1, 2, 3].map((g) => (
-          <button key={g} className={group === g ? 'on' : ''} onClick={() => setGroup(g)}>กลุ่ม {g}</button>
+          <button key={g} className={(group === g ? 'on' : '') + (hereNow === g ? ' here' : '')} onClick={() => choose(g)} aria-pressed={group === g}>
+            <span>กลุ่ม {g}</span>
+            <small>{hereNow === g ? 'รอบนี้อยู่ที่นี่' : `${count(g)} คน`}</small>
+          </button>
         ))}
       </div>
       {group && (
-        <>
+        <div ref={namesRef} className="pick-names">
           <p className="muted">ขั้นที่ 2: แตะชื่อตัวเอง</p>
           <div className="name-grid">
             {list.map((s) => (
@@ -127,9 +142,10 @@ function PickStudent({ students, onPick }) {
                 <span className="num">{s.number}</span>{s.name}
               </button>
             ))}
-            {list.length === 0 && <p className="muted">ยังไม่มีรายชื่อในกลุ่มนี้</p>}
+            {list.length === 0 && <p className="muted">ยังไม่มีรายชื่อในกลุ่มนี้ ให้แจ้งครู</p>}
           </div>
-        </>
+          {hereNow && group !== hereNow && <p className="pick-hint">รอบนี้กลุ่ม {group} ต้องไปที่ S{expectedStation(group, round)} ถ้าเลือกกลุ่มผิด แตะกลุ่มใหม่ได้เลย</p>}
+        </div>
       )}
     </section>
   )

@@ -1,4 +1,6 @@
 // กราฟิกธีม Bee Math ที่ใช้ร่วมกันระหว่างหน้าครูและจอห้องเรียน
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { BEE, expectedStation } from './config'
 
 export function BeeLogo({ size = 34 }) {
   return (
@@ -63,4 +65,69 @@ export function Digits({ text }) {
       ))}
     </span>
   )
+}
+
+// โครงร่างระหว่างโหลด: กันหน้ากระโดด และบอกโปรแกรมอ่านหน้าจอว่ากำลังโหลด
+export function Skeleton({ rows = [70, 100, 85], label = 'กำลังโหลด', className = '' }) {
+  return (
+    <div className={'skel ' + className} role="status" aria-busy="true">
+      <span className="sr">{label}…</span>
+      {rows.map((w, i) => <i key={i} aria-hidden="true" style={{ '--w': w + '%' }} />)}
+    </div>
+  )
+}
+
+// ข้อความยืนยันสั้น ๆ ที่หายไปเองใน 3.5 วินาที
+export function useToast() {
+  const [toast, setToast] = useState(null)
+  useEffect(() => {
+    if (!toast) return
+    const id = setTimeout(() => setToast(null), 3500)
+    return () => clearTimeout(id)
+  }, [toast])
+  const show = useCallback((text, kind = 'ok') => setToast({ text, kind, id: Date.now() }), [])
+  const node = (
+    <div className="toast-slot" role="status" aria-live="polite">
+      {toast && <div key={toast.id} className={'toast ' + toast.kind}><Check size={16} />{toast.text}</div>}
+    </div>
+  )
+  return [show, node]
+}
+
+// ตารางหมุนสถานี: กลุ่มไหนอยู่สถานีไหนในแต่ละรอบ (สูตรเดียวกับที่ระบบใช้)
+export function RotationMap({ caption = 'รอบละ 15 นาที ระบบเปลี่ยนรอบและรหัสให้เอง' }) {
+  return (
+    <figure className="h-rot" aria-label="ลำดับการหมุนสถานีของแต่ละกลุ่ม">
+      <table>
+        <thead><tr><th scope="col"><span className="sr">กลุ่ม</span></th>{[1, 2, 3].map((r) => <th key={r} scope="col">รอบ {r}</th>)}</tr></thead>
+        <tbody>
+          {[1, 2, 3].map((g) => (
+            <tr key={g}>
+              <th scope="row">กลุ่ม {g}</th>
+              {[1, 2, 3].map((r) => {
+                const st = expectedStation(g, r)
+                return <td key={r}><span className="h-rot-cell" style={{ '--c': BEE[st].color }}>S{st}</span></td>
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {caption && <figcaption>{caption}</figcaption>}
+    </figure>
+  )
+}
+
+// หน้าต่างซ้อน: กด Esc เพื่อปิด, ย้ายโฟกัสเข้าไปตอนเปิด และคืนโฟกัสเดิมตอนปิด
+export function useDialog(onClose) {
+  const ref = useRef(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const prev = document.activeElement
+    ref.current?.focus()
+    const onKey = (e) => { if (e.key === 'Escape') close.current() }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey); prev?.focus?.() }
+  }, [])
+  return ref
 }
