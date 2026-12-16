@@ -40,6 +40,16 @@ export default function TeacherPage() {
   return <div className="bee">{body}</div>
 }
 
+// แปลข้อความ error ของ Supabase Auth ที่พบบ่อยเป็นภาษาไทย
+function loginMsg(e) {
+  const m = errMsg(e)
+  if (/invalid login credentials/i.test(m)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
+  if (/email not confirmed/i.test(m)) return 'อีเมลนี้ยังไม่ได้ยืนยัน ให้เปิดลิงก์ยืนยันในอีเมลก่อน'
+  if (/rate limit|too many/i.test(m)) return 'ลองเข้าสู่ระบบบ่อยเกินไป รอสักครู่แล้วลองใหม่'
+  if (/failed to fetch|network/i.test(m)) return 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง'
+  return m
+}
+
 function Login() {
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
@@ -50,7 +60,7 @@ function Login() {
     setBusy(true); setErr('')
     const { error } = await supabase.auth.signInWithPassword({ email, password: pw })
     setBusy(false)
-    if (error) setErr(errMsg(error))
+    if (error) setErr(loginMsg(error))
   }
   return (
     <div className="wrap narrow" style={{ paddingTop: 60 }}>
@@ -385,7 +395,7 @@ function DashView({ d, reload }) {
               <span />
               {[1, 2, 3].map((r) => (
                 <span key={r} className="lbl" style={r === round && running ? { color: '#1e1a12' } : undefined}>
-                  รอบ {r}{r === round && running ? ' · ตอนนี้' : startMs ? ` · ${clockAt(startMs + (r - round) * minutes * 60000)}` : ''}
+                  รอบ {r}{r === round && running ? ' · ตอนนี้' : r < round ? ' · จบแล้ว' : startMs ? ` · ${clockAt(startMs + (r - round) * minutes * 60000)}` : ''}
                 </span>
               ))}
               {[1, 2, 3].map((g) => {

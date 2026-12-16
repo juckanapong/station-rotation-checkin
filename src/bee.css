@@ -44,9 +44,9 @@
 
 /* ส่วนหัว: เวลาและสถานี */
 .b-hero { display: flex; flex-wrap: wrap; gap: 40px; align-items: stretch; position: relative; }
-.b-comb { position: absolute; left: 390px; top: 232px; pointer-events: none; opacity: .7; }
-@media (max-width: 1100px) { .b-comb { display: none; } }
-.b-hero-left { flex: 1 1 420px; display: flex; flex-direction: column; gap: 18px; position: relative; }
+.b-comb { position: absolute; left: 390px; top: 232px; pointer-events: none; opacity: .45; z-index: 0; }
+@media (max-width: 1440px) { .b-comb { display: none; } }
+.b-hero-left { flex: 1 1 420px; display: flex; flex-direction: column; gap: 18px; position: relative; z-index: 1; }
 .b-marks { display: flex; gap: 4px; }
 .b-marks i { width: 24px; height: 5px; border-radius: 3px; background: var(--line); }
 .b-h1 { margin: 0; font-family: 'Kanit', sans-serif; font-size: 50px; line-height: 1.22; font-weight: 600; }
@@ -81,7 +81,7 @@
 .b-feed-row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ตัวเลขสรุป */
-.b-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.b-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .b-kpi { padding: 18px 24px; border-right: 1px solid var(--line); }
 .b-kpi.hi { background: #ffe48a; }
 .b-kpi.hi .lbl, .b-kpi.hi small { color: var(--ink-2); }
@@ -102,7 +102,8 @@
 .b-seg.now { background: var(--soft); border: 1.5px solid var(--c); }
 .b-seg.next { background: #fffdf7; border: 1.5px dashed var(--line-2); color: var(--muted); }
 .b-seg .fill { position: absolute; inset: 0 auto 0 0; background: var(--line-c); }
-.b-seg .now-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
+.b-seg .now-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .35; z-index: 0; }
+.b-seg-top, .b-seg-name { z-index: 1; }
 .b-seg-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
 .b-seg-top b { color: var(--c); }
 .b-seg.done .b-seg-top b { color: #fff; }
@@ -319,3 +320,17 @@
 .bee-st .small-note { font-size: 14px; margin-top: 10px; }
 @keyframes bs-pop { from { transform: translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .bs-move { animation: none; } }
+
+/* Dashboard บนแท็บเล็ต/จอเล็ก */
+@media (max-width: 1100px) {
+  .b-nav { order: 3; flex-basis: 100%; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; margin: 0 -8px; }
+  .b-nav button, .b-nav a { white-space: nowrap; }
+  .b-user { margin-left: auto; }
+  .b-kpi { padding: 14px 16px; }
+  .b-kpi b { font-size: 28px; }
+}
+@media (max-width: 700px) {
+  .b-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .b-kpi.hi { grid-column: 1 / -1; }
+  .b-user .mono { display: none; }
+}
