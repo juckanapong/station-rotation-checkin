@@ -305,3 +305,17 @@
 .sc-wait p { margin: 0; font-size: min(2vw, 3.6vh); color: var(--ink-2); }
 .sc-full { position: absolute; right: 1.2vw; bottom: 1.2vh; border: 1px solid var(--line-2); background: #fff; border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; color: var(--ink-2); opacity: .55; }
 .sc-full:hover { opacity: 1; }
+
+/* ปุ่มและแถบ "ไป Station ถัดไป" ในหน้านักเรียน */
+.bs-move { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: var(--ink); color: var(--honey-soft); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; border-left: 6px solid var(--honey); animation: bs-pop .35s ease-out; }
+.bs-move-txt { flex: 1 1 180px; display: grid; gap: 2px; }
+.bs-move-txt b { color: var(--honey); font-family: 'Kanit', sans-serif; font-weight: 600; font-size: 18px; }
+.bs-move-txt span { font-size: 14px; }
+.bee .bs-go { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 18px; border-radius: 12px; background: var(--to); color: #fff; text-decoration: none; font-family: 'Kanit', sans-serif; font-weight: 600; font-size: 17px; }
+.bee .bs-go:active { filter: brightness(.9); }
+.bee .bs-go.block { display: flex; width: 100%; margin: 6px 0 4px; min-height: 54px; font-size: 19px; }
+.bee .bs-go span { font-size: 20px; }
+.bee .bs-move .bs-go { flex: 1 1 auto; }
+.bee-st .small-note { font-size: 14px; margin-top: 10px; }
+@keyframes bs-pop { from { transform: translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bs-move { animation: none; } }

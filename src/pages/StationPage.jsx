@@ -51,6 +51,9 @@ export default function StationPage() {
   const remaining = endsAt ? endsAt - (now + offset) : null
   const timeUp = remaining !== null && remaining <= 0
 
+  // กดปุ่มไปสถานีถัดไป → เลื่อนกลับขึ้นบนสุด
+  useEffect(() => { window.scrollTo(0, 0) }, [stationId])
+
   // พอเวลาหมด โหลดใหม่ทันที ไม่ต้องรอรอบ poll ถัดไป
   useEffect(() => { if (timeUp) load() }, [timeUp, load])
 
@@ -89,7 +92,7 @@ export default function StationPage() {
           <PickStudent students={ctx.students} onPick={setStudentId} />
         ) : (
           <StudentFlow
-            key={`${session?.id}-${student.id}`}
+            key={`${session?.id}-${student.id}-${stationId}`}
             ctx={ctx}
             station={station}
             stationId={stationId}
@@ -192,6 +195,9 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
 
   const exp = expectedStation(student.group_no, session.current_round)
   const hasCheckin = local?.checkin_id && mine?.id === local.checkin_id
+  // กดไปสถานีถัดไปก่อนหมดเวลา: ผ่านสถานีของรอบนี้แล้ว และสถานีนี้คือของรอบถัดไป
+  const early = !mine && exp !== stationId && passedAll.includes(exp) &&
+    session.current_round < 3 && expectedStation(student.group_no, session.current_round + 1) === stationId
 
   return (
     <>
@@ -199,10 +205,21 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
       {!hasCheckin && mine && (
         <div className="alert warn">เคยเช็คอินสถานีนี้แล้ว (รอบที่ {mine.round}) กรอกรหัสอีกครั้งเพื่อส่งหลักฐานต่อ ใช้รหัสของรอบนั้นหรือรหัสที่สถานีตอนนี้ก็ได้</div>
       )}
-      {!hasCheckin && !mine && exp !== stationId && (
-        <div className="alert warn">รอบนี้กลุ่ม {student.group_no} ต้องอยู่ที่ <b>Station {exp}</b> นะ</div>
+      {!hasCheckin && !mine && exp !== stationId && !early && (
+        <MoveBar to={exp} title={`รอบนี้กลุ่ม ${student.group_no} ต้องอยู่ที่ Station ${exp}`} />
       )}
-      {!hasCheckin ? (
+      {mine && exp !== stationId && (
+        <MoveBar to={exp} title={`เปลี่ยนเป็นรอบที่ ${session.current_round} แล้ว`}
+          note={`ส่งหลักฐานของสถานีนี้ให้เสร็จก่อน แล้วไป Station ${exp}`} />
+      )}
+      {early ? (
+        <section className="card center">
+          <div className="big-icon"><StationHex color={BEE[stationId].color} size={56} /></div>
+          <h2>สถานีนี้เป็นของรอบที่ {session.current_round + 1}</h2>
+          <p>ผ่าน Station {exp} ของรอบนี้แล้ว รอให้หมดเวลารอบที่ {session.current_round} ก่อน</p>
+          <p className="muted">หน้านี้จะเปลี่ยนเป็นช่องกรอกรหัสเองเมื่อเริ่มรอบใหม่</p>
+        </section>
+      ) : !hasCheckin ? (
         <CheckIn stationId={stationId} student={student} onDone={(r) => { setLocal(r); reload() }} />
       ) : station?.evidence_kind === 'exit_ticket' ? (
         <ExitTicket ctx={ctx} student={student} local={local} onDone={reload} />
@@ -320,19 +337,61 @@ function ExitTicket({ ctx, student, local, onDone }) {
   )
 }
 
-function Done({ stationId, mine, student, session, passedAll }) {
-  const next = session.current_round < 3 ? expectedStation(student.group_no, session.current_round + 1) : null
+// แถบ "ถึงเวลาย้ายแล้ว" พร้อมปุ่มไปสถานีถัดไป (ไม่ต้องสแกน QR ใหม่ ยังต้องกรอกรหัสที่สถานีเหมือนเดิม)
+function MoveBar({ to, title, note }) {
   return (
-    <section className="card center done">
-      <div className="check"><svg width="88" height="98" viewBox="0 0 34 38" aria-hidden="true"><polygon points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" /><path d="M10 19.5l5 5 9-10" fill="none" stroke="#1e1a12" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
-      <h2>ผ่าน Station {stationId} แล้ว</h2>
-      {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
-      <div className="progress-dots">
-        {[1, 2, 3].map((i) => (
-          <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': BEE[i].color }}><StationHex color={passedAll.includes(i) ? '#fff' : BEE[i].color} size={14} />S{i}</span>
-        ))}
+    <div className="bs-move" role="status" style={{ '--to': BEE[to].color }}>
+      <div className="bs-move-txt">
+        <b>{title}</b>
+        {note && <span>{note}</span>}
       </div>
-      {next ? <p>รอบถัดไปไปที่ <b>Station {next}</b> เมื่อครูให้สัญญาณ</p> : <p>ครบทุกสถานีแล้ว เยี่ยมมาก!</p>}
-    </section>
+      <Link to={`/station/${to}`} className="bs-go">
+        <StationHex color="#fff" size={20} />ไป Station {to}<span aria-hidden="true">→</span>
+      </Link>
+    </div>
+  )
+}
+
+function NextButton({ to }) {
+  return (
+    <Link to={`/station/${to}`} className="bs-go block" style={{ '--to': BEE[to].color }}>
+      <StationHex color="#fff" size={22} />ไป Station {to}<span aria-hidden="true">→</span>
+    </Link>
+  )
+}
+
+function Done({ stationId, mine, student, session, passedAll }) {
+  const g = student.group_no
+  const r = session.current_round
+  const nowAt = expectedStation(g, r)
+  // ระบบขึ้นรอบใหม่แล้ว และสถานีของรอบนี้ยังไม่ผ่าน → ย้ายได้เลย
+  const moveNow = nowAt !== stationId && !passedAll.includes(nowAt) ? nowAt : null
+  const next = !moveNow && r < 3 ? expectedStation(g, r + 1) : null
+  const allDone = passedAll.length === 3
+  return (
+    <>
+      {moveNow && <MoveBar to={moveNow} title="ถึงเวลาย้ายแล้ว!" note={`รอบที่ ${r} กลุ่ม ${g} ไปที่ Station ${moveNow}`} />}
+      <section className="card center done">
+        <div className="check"><svg width="88" height="98" viewBox="0 0 34 38" aria-hidden="true"><polygon points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" /><path d="M10 19.5l5 5 9-10" fill="none" stroke="#1e1a12" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+        <h2>ผ่าน Station {stationId} แล้ว</h2>
+        {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
+        <div className="progress-dots">
+          {[1, 2, 3].map((i) => (
+            <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': BEE[i].color }}><StationHex color={passedAll.includes(i) ? '#fff' : BEE[i].color} size={14} />S{i}</span>
+          ))}
+        </div>
+        {allDone ? (
+          <p>ครบทุกสถานีแล้ว เยี่ยมมาก!</p>
+        ) : moveNow ? null : next && !passedAll.includes(next) ? (
+          <>
+            <p>รอบถัดไปไปที่ <b>Station {next}</b> เมื่อหมดเวลารอบนี้</p>
+            <NextButton to={next} />
+            <p className="muted small-note">ระหว่างรอ อยู่ที่สถานีนี้ก่อนนะ หน้านี้จะเตือนเองเมื่อถึงเวลาย้าย</p>
+          </>
+        ) : (
+          <p>รอครูให้สัญญาณ</p>
+        )}
+      </section>
+    </>
   )
 }
