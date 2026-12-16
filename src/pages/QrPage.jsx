@@ -30,7 +30,7 @@ export default function QrPage() {
       </div>
       {[1, 2, 3].map((i) => (
         <section key={i} className="qr-sheet" style={{ '--c': BEE[i].color, '--soft': BEE[i].soft, '--line-c': BEE[i].line }}>
-          <div className="qr-brand"><BeeLogo size={30} /><b className="kanit">Bee Math</b><span className="mono">STATION ROTATION</span></div>
+          <div className="qr-brand"><BeeLogo size={30} /><b className="kanit">Bee Math</b><span>Station Rotation</span></div>
           <div className="qr-tag mono"><StationHex color={BEE[i].color} size={24} />S{i}<span>{INFO[i].mode}</span></div>
           <h1>{INFO[i].name}</h1>
           <div className="qr-img">{imgs[i] && <img src={imgs[i]} alt={`QR Code Station ${i}`} />}</div>

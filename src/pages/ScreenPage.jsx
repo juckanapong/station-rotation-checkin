@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
-import { BeeLogo, StationHex, RoundMarks } from '../bee.jsx'
+import { BeeLogo, StationHex, RoundMarks, Hex, Digits } from '../bee.jsx'
 
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
@@ -89,19 +89,10 @@ export default function ScreenPage() {
 
   return (
     <div className="screen">
-      <svg className="sc-comb" viewBox="0 0 300 260" aria-hidden="true">
-        <g fill="none" stroke="#f7d873" strokeWidth="2">
-          <polygon points="70,2 128,36 128,104 70,138 12,104 12,36" />
-          <polygon points="186,2 244,36 244,104 186,138 128,104 128,36" />
-          <polygon points="128,104 186,138 186,206 128,240 70,206 70,138" />
-        </g>
-        <polygon points="244,104 302,138 302,206 244,240 186,206 186,138" fill="#fff3cc" />
-      </svg>
-
       <div className="sc-top">
         <div className="sc-round kanit">
           <BeeLogo size={44} />
-          <div>รอบที่ {round} <span>จาก 3</span></div>
+          <h1 className="sc-h1">รอบที่ {round} จาก 3</h1>
           <RoundMarks round={round} pct={pct} className="sc-marks" />
         </div>
         <span className="sc-hint">สแกน QR ที่สถานี แล้วกรอกรหัส 4 หลัก</span>
@@ -109,7 +100,7 @@ export default function ScreenPage() {
 
       <div className="sc-mid">
         <div className="sc-timer-wrap">
-          <div className={'mono sc-timer' + (timeUp ? ' over' : '')} role="timer">{fmtClock(remaining)}</div>
+          <div className={'mono sc-timer' + (timeUp ? ' over' : remaining < 60000 ? ' soon' : '')} role="timer"><Digits text={fmtClock(remaining)} /></div>
           <div className="sc-track"><i style={{ width: pct + '%' }} /></div>
         </div>
         <div className="sc-next">
@@ -141,7 +132,13 @@ export default function ScreenPage() {
                 <span className="sc-st-tag mono"><StationHex color={BEE[st].color} size={34} />S{st}</span>
                 <span className="sc-st-group kanit">กลุ่ม {g}</span>
               </div>
-              <div className="sc-code mono">{code || '----'}</div>
+              <div className="sc-code mono" key={code || 'none'}>{code || '----'}</div>
+              <div className="sc-dots" aria-label={`กลุ่ม ${g} เข้าแล้ว ${inCount} จาก ${members.length} คน`}>
+                {members.map((m) => {
+                  const c = d.checkins.find((x) => x.student_id === m.id && x.station_id === st)
+                  return <Hex key={m.id} color={BEE[st].color} kind={c ? 'pass' : 'none'} size={30} />
+                })}
+              </div>
               <div className="sc-st-foot"><span>{BEE[st].short}</span><span className="mono">เข้าแล้ว {inCount}/{members.length}</span></div>
             </div>
           )

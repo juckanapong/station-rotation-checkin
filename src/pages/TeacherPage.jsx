@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN } from '../config'
 import { useNow } from '../hooks'
-import { BeeLogo, Hex, StationHex, Honeycomb, RoundMarks } from '../bee.jsx'
+import { BeeLogo, Hex, StationHex, RoundMarks, Check, Digits } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
 const fmtDur = (ms) => fmtClock(ms)
@@ -65,7 +65,7 @@ function Login() {
   return (
     <div className="wrap narrow" style={{ paddingTop: 60 }}>
       <form className="card" onSubmit={submit}>
-        <div className="b-brand" style={{ marginBottom: 12 }}><BeeLogo /><div><b>Bee Math</b><small>STATION ROTATION</small></div></div>
+        <div className="b-brand" style={{ marginBottom: 12 }}><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
         <h1 className="title">เข้าสู่ระบบครู</h1>
         <label className="field">อีเมล<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
         <label className="field">รหัสผ่าน<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></label>
@@ -137,7 +137,7 @@ function Dashboard({ email }) {
     <div className="bee">
       <header className="b-head">
         <div className="b-head-in">
-          <div className="b-brand"><BeeLogo /><div><b>Bee Math</b><small>STATION ROTATION</small></div></div>
+          <div className="b-brand"><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
           <nav className="b-nav" aria-label="เมนูครู">
             <button className={tab === 'dash' ? 'on' : ''} onClick={() => setTab('dash')}>Dashboard</button>
             <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>รายชื่อนักเรียน</button>
@@ -172,6 +172,9 @@ function DashView({ d, reload }) {
   const [msg, setMsg] = useState('')
   const [ask, setAsk] = useState(false) // ยืนยันจบคาบ
   const [detail, setDetail] = useState(null) // { student, stationId }
+  // เปิดลูกเล่นเคลื่อนไหวหลังโหลดครั้งแรก เพื่อให้ขยับเฉพาะตอนข้อมูลเปลี่ยนจริง
+  const [live, setLive] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setLive(true), 1200); return () => clearTimeout(t) }, [])
 
   const active = students.filter((s) => s.active)
   const byKey = useMemo(() => {
@@ -273,26 +276,30 @@ function DashView({ d, reload }) {
   const hero = status === 'none' ? ['ยังไม่มีคาบเรียน', 'กดเริ่มคาบใหม่เมื่อพร้อม']
     : status === 'ended' ? ['จบคาบแล้ว', 'ดาวน์โหลด CSV เก็บผลไว้ได้']
     : round === 0 ? ['พร้อมเริ่มรอบที่ 1', 'ให้นักเรียนสแกน QR เลือกชื่อรอไว้']
-    : [`รอบที่ ${round} จาก 3`, round < 3 ? 'ทุกกลุ่มอยู่สถานีของรอบนี้' : 'รอบสุดท้ายแล้ว']
+    : [`รอบที่ ${round} จาก 3`, late.length
+        ? `ยังไม่เช็คอิน ${late.length} คน หลังเริ่มรอบ ${Math.floor(elapsedMin)} นาที`
+        : `เช็คอินแล้ว ${checkedNow} จาก ${active.length} คน${round === 3 ? ' · รอบสุดท้าย' : ''}`]
   const timerText = running ? fmtClock(remaining) : `${String(minutes).padStart(2, '0')}:00`
   const lead = running
     ? (round < 3 ? `หมดเวลาแล้วระบบเริ่มรอบที่ ${round + 1} ให้ทันที พร้อมรหัสสถานีชุดใหม่ ไม่ต้องกดอะไร` : 'หมดเวลาแล้วตัวจับเวลาจะหยุดที่ 00:00 นักเรียนยังส่งหลักฐานได้จนกว่าจะกดจบคาบ')
     : status === 'waiting' ? `กดเริ่มรอบที่ 1 แล้วรอบต่อไปจะเปลี่ยนเองทุก ${minutes} นาที` : `คาบละ 3 รอบ รอบละ ${minutes} นาที`
 
   return (
-    <>
+    <div className={'b-dash' + (live ? ' live' : '')}>
       <section className="b-hero">
-        <Honeycomb className="b-comb" />
         <div className="b-hero-left">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="b-title-row">
             <RoundMarks round={round} pct={roundPct} />
             <span className="lbl">{session ? session.title : 'Station Rotation'}</span>
           </div>
-          <h1 className="b-h1">{hero[0]}<br /><span>{hero[1]}</span></h1>
+          <div>
+            <h1 className="b-h1" key={`${status}-${round}`}>{hero[0]}</h1>
+            <p className={'b-finding' + (late.length ? ' warn' : '')}>{hero[1]}</p>
+          </div>
           {(running || status === 'waiting') && (
             <div>
-              <div className={'mono b-timer' + (timeUp ? ' over' : '')} role="timer" aria-live="off">{timerText}</div>
-              <div className="b-track"><i style={{ width: roundPct + '%' }} /></div>
+              <div className={'mono b-timer' + (timeUp ? ' over' : running && remaining < 60000 ? ' soon' : '')} role="timer" aria-live="off"><Digits text={timerText} /></div>
+              <div className={'b-track' + (running && !timeUp && remaining < 60000 ? ' soon' : '')}><i style={{ width: roundPct + '%' }} /></div>
               {running && (
                 <div className="b-track-lbl lbl">
                   <span>เริ่ม {clockAt(startMs)}</span>
@@ -301,7 +308,7 @@ function DashView({ d, reload }) {
               )}
             </div>
           )}
-          <p className="b-lead">{lead}</p>
+          {!running && <p className="b-lead">{lead}</p>}
           <div className="b-actions">
             {(!session || status === 'ended') && <button className="btn primary" disabled={busy} onClick={newSession}>เริ่มคาบใหม่</button>}
             {session && status !== 'ended' && round < 3 && (
@@ -340,7 +347,7 @@ function DashView({ d, reload }) {
                     <span className="b-st-mode mono">{st.mode}</span>
                   </div>
                   <div className="b-st-name">{st.name}</div>
-                  <div className="b-code"><div className="lbl" style={{ fontSize: 11 }}>รหัสรอบนี้</div><b className="mono">{running && code ? code : '----'}</b></div>
+                  <div className="b-code"><div className="lbl">รหัสรอบนี้</div><b className="mono" key={running && code ? code : 'none'}>{running && code ? code : '----'}</b></div>
                   <div className="b-st-group">{g ? `กลุ่ม ${g} อยู่ที่นี่` : 'รอเริ่มรอบ'}</div>
                   <div className="b-dots">
                     {members.map((s, i) => {
@@ -364,14 +371,6 @@ function DashView({ d, reload }) {
         </div>
       </section>
 
-      <section className="b-kpis" aria-label="สรุป">
-        <div className="b-kpi hi"><div className="lbl">ผ่านแล้วทั้งห้อง</div><b className="mono">{totalPassed}<span>/{active.length * 3}</span></b><small>สถานี</small></div>
-        <div className="b-kpi"><div className="lbl">เช็คอินรอบนี้</div><b className="mono">{checkedNow}<span>/{active.length}</span></b><small>คน</small></div>
-        <div className="b-kpi"><div className="lbl">ยังไม่เช็คอิน</div><b className="mono">{late.length}</b><small>{alertOn ? `คน · เกิน ${ALERT_AFTER_MIN} นาที` : `เตือนหลังเริ่มรอบ ${ALERT_AFTER_MIN} นาที`}</small></div>
-        <div className="b-kpi"><div className="lbl">Exit Ticket เฉลี่ย</div><b className="mono">{avg === null ? '–' : avg.toFixed(1)}<span>/{questions.length}</span></b><small>ส่งแล้ว {et.length} คน</small></div>
-        <div className="b-kpi"><div className="lbl">รอบถัดไป</div><b className="mono">{running && round < 3 ? clockAt(endsAt) : '–'}</b><small>{running && round < 3 ? 'เริ่มอัตโนมัติ' : running ? 'รอบนี้รอบสุดท้าย' : 'ยังไม่เริ่ม'}</small></div>
-      </section>
-
       {late.length > 0 && (
         <div className="b-alert" role="status">
           <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><polygon points="11,1 21,6.5 21,17.5 11,23 1,17.5 1,6.5" fill="#f7b500" /><path d="M11 7v6M11 16.5v.5" stroke="#1e1a12" strokeWidth="2.4" strokeLinecap="round" /></svg>
@@ -381,54 +380,13 @@ function DashView({ d, reload }) {
         </div>
       )}
 
-      {session && round > 0 && (
-        <section className="b-sec">
-          <div className="b-sec-head">
-            <h2 className="b-h2">เส้นทางของแต่ละกลุ่ม<br /><span>3 รอบ 3 สถานี ในแถวเดียว</span></h2>
-            <a className="btn" href="#status-table" onClick={(e) => { e.preventDefault(); document.getElementById('status-table')?.scrollIntoView({ behavior: 'smooth' }) }}>
-              ดูรายคน
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 4l4 4 4-4" /></svg>
-            </a>
-          </div>
-          <div className="panel" style={{ overflowX: 'auto' }}>
-            <div className="b-lanes">
-              <span />
-              {[1, 2, 3].map((r) => (
-                <span key={r} className="lbl" style={r === round && running ? { color: '#1e1a12' } : undefined}>
-                  รอบ {r}{r === round && running ? ' · ตอนนี้' : r < round ? ' · จบแล้ว' : startMs ? ` · ${clockAt(startMs + (r - round) * minutes * 60000)}` : ''}
-                </span>
-              ))}
-              {[1, 2, 3].map((g) => {
-                const members = active.filter((s) => s.group_no === g)
-                return [
-                  <div key={`n${g}`} className="b-lane-name"><b>กลุ่ม {g}</b><small className="mono">{members.length} คน</small></div>,
-                  ...[1, 2, 3].map((r) => {
-                    const st = expectedStation(g, r)
-                    const passed = members.filter((s) => byKey[`${s.id}-${st}`]?.status === 'passed').length
-                    const state = r < round || (r === round && !running) ? 'done' : r === round ? 'now' : 'next'
-                    const label = state === 'next'
-                      ? (running && startMs ? `เริ่ม ${clockAt(startMs + (r - round) * minutes * 60000)}` : 'ยังไม่ถึง')
-                      : `ผ่าน ${passed}/${members.length}`
-                    return (
-                      <div key={`${g}-${r}`} className={`b-seg ${state}`} style={stVars(st)}>
-                        {state === 'now' && <i className="fill" style={{ width: members.length ? `${(passed / members.length) * 100}%` : 0 }} />}
-                        <div className="b-seg-top"><b className="mono">S{st}</b><span>{label}</span></div>
-                        <div className="b-seg-name">{BEE[st].short}</div>
-                        {state === 'now' && <i className="now-line" style={{ left: `${roundPct}%` }} />}
-                      </div>
-                    )
-                  }),
-                ]
-              })}
-            </div>
-            <div className="b-stats">
-              <div><div className="lbl">ใช้เวลาเฉลี่ยต่อสถานี</div><b className="mono">{avgMs ? fmtDur(avgMs) : '–'}</b></div>
-              <div><div className="lbl">ผ่านเร็วสุด</div><b className="mono">{fastest ? fmtDur(fastest.ms) : '–'} {fastest && <small>{nameOf[fastest.c.student_id]} · S{fastest.c.station_id}</small>}</b></div>
-              <div><div className="lbl">ยังไม่ส่งหลักฐาน</div><b className="mono">{pending} <small>คน</small></b></div>
-            </div>
-          </div>
-        </section>
-      )}
+      <section className="b-kpis" aria-label="สรุป">
+        <div className="b-kpi hi"><div className="lbl">ผ่านแล้วทั้งห้อง</div><b className="mono">{totalPassed}<span>/{active.length * 3}</span></b><small>สถานี</small></div>
+        <div className="b-kpi"><div className="lbl">เช็คอินรอบนี้</div><b className="mono">{checkedNow}<span>/{active.length}</span></b><small>คน</small></div>
+        <div className="b-kpi"><div className="lbl">ยังไม่เช็คอิน</div><b className="mono">{late.length}</b><small>{alertOn ? `คน · เกิน ${ALERT_AFTER_MIN} นาที` : `เตือนหลังเริ่มรอบ ${ALERT_AFTER_MIN} นาที`}</small></div>
+        <div className="b-kpi"><div className="lbl">Exit Ticket เฉลี่ย</div><b className="mono">{avg === null ? '–' : avg.toFixed(1)}<span>/{questions.length}</span></b><small>ส่งแล้ว {et.length} คน</small></div>
+        <div className="b-kpi"><div className="lbl">รอบถัดไป</div><b className="mono">{running && round < 3 ? clockAt(endsAt) : '–'}</b><small>{running && round < 3 ? 'เริ่มอัตโนมัติ' : running ? 'รอบนี้รอบสุดท้าย' : 'ยังไม่เริ่ม'}</small></div>
+      </section>
 
       <section className="b-bottom">
         <div className="panel" id="status-table">
@@ -487,11 +445,60 @@ function DashView({ d, reload }) {
         </div>
       </section>
 
+      {session && round > 0 && (
+        <section className="b-sec">
+          <div className="b-sec-head">
+            <h2 className="b-h2">เส้นทางของแต่ละกลุ่ม</h2>
+            <a className="btn" href="#status-table" onClick={(e) => { e.preventDefault(); document.getElementById('status-table')?.scrollIntoView({ behavior: 'smooth' }) }}>
+              ดูรายคน
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 4l4 4 4-4" /></svg>
+            </a>
+          </div>
+          <div className="panel" style={{ overflowX: 'auto' }}>
+            <div className="b-lanes">
+              <span />
+              {[1, 2, 3].map((r) => (
+                <span key={r} className="lbl" style={r === round && running ? { color: '#1e1a12' } : undefined}>
+                  รอบ {r}{r === round && running ? ' · ตอนนี้' : r < round ? ' · จบแล้ว' : startMs ? ` · ${clockAt(startMs + (r - round) * minutes * 60000)}` : ''}
+                </span>
+              ))}
+              {[1, 2, 3].map((g) => {
+                const members = active.filter((s) => s.group_no === g)
+                return [
+                  <div key={`n${g}`} className="b-lane-name"><b>กลุ่ม {g}</b><small className="mono">{members.length} คน</small></div>,
+                  ...[1, 2, 3].map((r) => {
+                    const st = expectedStation(g, r)
+                    const passed = members.filter((s) => byKey[`${s.id}-${st}`]?.status === 'passed').length
+                    const state = r < round || (r === round && !running) ? 'done' : r === round ? 'now' : 'next'
+                    const label = state === 'next'
+                      ? (running && startMs ? `เริ่ม ${clockAt(startMs + (r - round) * minutes * 60000)}` : 'ยังไม่ถึง')
+                      : `ผ่าน ${passed}/${members.length}`
+                    return (
+                      <div key={`${g}-${r}`} className={`b-seg ${state}`} style={stVars(st)}>
+                        {state === 'now' && <i className="fill" style={{ width: members.length ? `${(passed / members.length) * 100}%` : 0 }} />}
+                        <div className="b-seg-top"><b className="mono">S{st}</b><span>{label}</span></div>
+                        <div className="b-seg-name">{BEE[st].short}</div>
+                        {state === 'now' && <i className="now-line" style={{ left: `${roundPct}%` }} />}
+                      </div>
+                    )
+                  }),
+                ]
+              })}
+            </div>
+            <div className="b-stats">
+              <div><div className="lbl">ใช้เวลาเฉลี่ยต่อสถานี</div><b className="mono">{avgMs ? fmtDur(avgMs) : '–'}</b></div>
+              <div><div className="lbl">ผ่านเร็วสุด</div><b className="mono">{fastest ? fmtDur(fastest.ms) : '–'} {fastest && <small>{nameOf[fastest.c.student_id]} · S{fastest.c.station_id}</small>}</b></div>
+              <div><div className="lbl">ยังไม่ส่งหลักฐาน</div><b className="mono">{pending} <small>คน</small></b></div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {detail && (
         <Detail detail={detail} session={session} checkin={byKey[`${detail.student.id}-${detail.stationId}`]}
           answers={answers} questions={questions} onClose={() => setDetail(null)} reload={reload} />
       )}
-    </>
+    </div>
   )
 }
 
@@ -506,7 +513,7 @@ function GroupRows({ g, students, byKey, round, lateIds, onCell, passedCount }) 
             const c = byKey[`${s.id}-${i}`]
             const isLate = !c && lateIds.has(s.id) && expectedStation(s.group_no, round) === i
             const cls = c?.status === 'passed' ? 'pass' : c ? 'prog' : isLate ? 'late' : 'none'
-            const text = c?.status === 'passed' ? (c.max_score ? `${c.score}/${c.max_score}` : '✓') : c ? fmtTime(c.checked_in_at) : isLate ? 'ยังไม่เข้า' : ''
+            const text = c?.status === 'passed' ? (c.max_score ? `${c.score}/${c.max_score}` : <Check />) : c ? fmtTime(c.checked_in_at) : isLate ? 'ยังไม่เข้า' : ''
             return (
               <td key={i}>
                 <button className={'b-cell ' + cls} style={stVars(i)} onClick={() => onCell(s, i)} aria-label={`${s.name} Station ${i}`}>{text}</button>
@@ -566,7 +573,7 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload 
           <ol className="ans">
             {questions.map((q) => {
               const a = myAns.find((x) => x.question_id === q.id)
-              return <li key={q.id} className={a?.is_correct ? 'ok' : 'bad'}>{q.question}<br /><b>{a ? q.choices[a.answer_index] : '-'}</b> {a?.is_correct ? '✓' : '✗'}</li>
+              return <li key={q.id} className={a?.is_correct ? 'ok' : 'bad'}>{q.question}<br /><b>{a ? q.choices[a.answer_index] : '–'}</b> <span className="ans-tag">{a?.is_correct ? 'ถูก' : 'ผิด'}</span></li>
             })}
           </ol>
         )}

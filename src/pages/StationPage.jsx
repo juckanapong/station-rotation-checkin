@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { THEME, BEE, expectedStation, fmtClock } from '../config'
 import { useLocal, useNow } from '../hooks'
-import { BeeLogo, StationHex } from '../bee.jsx'
+import { BeeLogo, StationHex, Check, Digits } from '../bee.jsx'
 
 const POLL_MS = 5000
 
@@ -77,7 +77,7 @@ export default function StationPage() {
           {station?.subtitle && <p>{station.subtitle}</p>}
           {session?.status === 'running' && (
             <div className="bs-timer">
-              <b className={'mono' + (timeUp ? ' over' : '')}>{remaining === null ? '--:--' : fmtClock(remaining)}</b>
+              <b className={'mono' + (timeUp ? ' over' : remaining !== null && remaining < 60000 ? ' soon' : '')}><Digits text={remaining === null ? '--:--' : fmtClock(remaining)} /></b>
               <div className="b-track"><i style={{ width: `${remaining === null ? 0 : Math.min(100, Math.max(0, 100 - (remaining / (session.round_minutes * 60000)) * 100))}%` }} /></div>
             </div>
           )}
@@ -230,10 +230,14 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
   )
 }
 
+const buzz = (ms) => { try { navigator.vibrate?.(ms) } catch {} }
+
 function CheckIn({ stationId, student, onDone }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [shake, setShake] = useState(0) // เปลี่ยนค่าเพื่อเล่นอนิเมชันสั่นซ้ำ
+  const [focus, setFocus] = useState(false)
   async function submit(e) {
     e.preventDefault()
     setBusy(true); setErr('')
@@ -241,17 +245,24 @@ function CheckIn({ stationId, student, onDone }) {
       p_student_id: student.id, p_station_id: stationId, p_code: code,
     })
     setBusy(false)
-    if (error) return setErr(errMsg(error))
+    if (error) { setShake((n) => n + 1); buzz([60, 40, 60]); return setErr(errMsg(error)) }
+    buzz(30)
     onDone({ checkin_id: data.checkin_id, code: code.trim() })
   }
   return (
     <form className="card" onSubmit={submit}>
       <h2>เช็คอินเข้าสถานี</h2>
       <p className="muted">กรอกรหัส 4 หลักที่ติดอยู่ที่สถานี</p>
-      <input
-        className="code-input" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoComplete="off"
-        value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="____" aria-label="รหัสสถานี"
-      />
+      <div className={'code-cells' + (shake ? ' shake' : '') + (focus ? ' focus' : '')} key={shake}>
+        <input
+          className="code-input" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoComplete="one-time-code"
+          value={code} onChange={(e) => { setErr(''); setCode(e.target.value.replace(/\D/g, '').slice(0, 4)) }}
+          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} aria-label="รหัสสถานี 4 หลัก"
+        />
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} aria-hidden="true" className={'cell' + (code[i] ? ' on' : '') + (focus && i === Math.min(code.length, 3) ? ' cur' : '')}>{code[i] || ''}</span>
+        ))}
+      </div>
       {err && <div className="alert">{err}</div>}
       <button className="btn primary block" disabled={busy || code.length !== 4}>
         {busy ? 'กำลังเช็คอิน...' : 'เข้าสถานี'}
@@ -282,7 +293,7 @@ function Evidence({ station, student, local, onDone }) {
   const ok = isScore ? score !== '' : text.trim().length > 0
   return (
     <form className="card" onSubmit={submit}>
-      <div className="ok-chip">✓ เช็คอินแล้ว</div>
+      <div className="ok-chip"><Check size={14} />เช็คอินแล้ว</div>
       <h2>ส่งหลักฐานว่าผ่านสถานี</h2>
       <p>{station?.evidence_prompt}</p>
       {isScore && (
@@ -317,7 +328,7 @@ function ExitTicket({ ctx, student, local, onDone }) {
   }
   return (
     <form className="card" onSubmit={submit}>
-      <div className="ok-chip">✓ เช็คอินแล้ว</div>
+      <div className="ok-chip"><Check size={14} />เช็คอินแล้ว</div>
       <h2>Exit Ticket</h2>
       <p className="muted">อ่าน Bee Book ให้จบก่อน แล้วตอบให้ครบทุกข้อ ส่งได้ครั้งเดียว</p>
       {qs.map((q, i) => (
@@ -372,7 +383,7 @@ function Done({ stationId, mine, student, session, passedAll }) {
     <>
       {moveNow && <MoveBar to={moveNow} title="ถึงเวลาย้ายแล้ว!" note={`รอบที่ ${r} กลุ่ม ${g} ไปที่ Station ${moveNow}`} />}
       <section className="card center done">
-        <div className="check"><svg width="88" height="98" viewBox="0 0 34 38" aria-hidden="true"><polygon points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" /><path d="M10 19.5l5 5 9-10" fill="none" stroke="#1e1a12" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+        <div className="check"><svg width="88" height="98" viewBox="0 0 34 38" aria-hidden="true"><polygon className="hex-pop" points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" /><path className="tick-draw" d="M10 19.5l5 5 9-10" fill="none" stroke="#1e1a12" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
         <h2>ผ่าน Station {stationId} แล้ว</h2>
         {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
         <div className="progress-dots">

@@ -33,28 +33,33 @@ export function StationHex({ color, size = 26 }) {
   )
 }
 
-export function Honeycomb({ className }) {
-  return (
-    <svg className={className} width="220" height="190" viewBox="0 0 220 190" aria-hidden="true">
-      <g fill="none" stroke="#f7d873" strokeWidth="1.5">
-        <polygon points="50,2 92,26 92,74 50,98 8,74 8,26" />
-        <polygon points="134,2 176,26 176,74 134,98 92,74 92,26" />
-        <polygon points="92,74 134,98 134,146 92,170 50,146 50,98" />
-      </g>
-      <polygon points="176,74 218,98 218,146 176,170 134,146 134,98" fill="#fff3cc" />
-    </svg>
-  )
-}
-
 // แถบ 3 ขีดบอกความคืบหน้าของรอบ
 export function RoundMarks({ round, pct, className = 'b-marks' }) {
   return (
     <span className={className} aria-hidden="true">
       {[1, 2, 3].map((r) => (
-        <i key={r} style={{
-          background: r < round ? '#f7b500'
-            : r === round ? `linear-gradient(90deg,#f7b500 ${pct}%,#ede3cc ${pct}%)` : undefined,
-        }} />
+        <i key={r}><u style={{ width: r < round ? '100%' : r === round ? `${pct}%` : 0 }} /></i>
+      ))}
+    </span>
+  )
+}
+
+// เครื่องหมายถูก (แทนอีโมจิ ✓) ใช้สีตามตัวอักษร
+export function Check({ size = 14, className }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// ตัวเลขนาฬิกา: Kanit ไม่มีตัวเลขกว้างเท่ากัน จึงจัดให้แต่ละหลักกว้างเท่ากันเอง ตัวจับเวลาจะไม่ขยับไปมา
+export function Digits({ text }) {
+  return (
+    <span className="digits">
+      <span className="sr">{text}</span>
+      {[...String(text)].map((ch, i) => (
+        <span key={i} aria-hidden="true" className={/\d/.test(ch) ? 'dg' : 'dg-sep'}>{ch}</span>
       ))}
     </span>
   )

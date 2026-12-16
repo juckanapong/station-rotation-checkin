@@ -5,21 +5,48 @@ import TeacherPage from './pages/TeacherPage.jsx'
 import QrPage from './pages/QrPage.jsx'
 import DisplayPage from './pages/DisplayPage.jsx'
 import ScreenPage from './pages/ScreenPage.jsx'
-import { BEE } from './config'
-import { BeeLogo, StationHex, Honeycomb } from './bee.jsx'
+import { BEE, expectedStation } from './config'
+import { BeeLogo, StationHex } from './bee.jsx'
 
 const MODE = { 1: 'Face-to-Face', 2: 'Online', 3: 'Online' }
+
+// ตารางหมุนสถานี: กลุ่มไหนอยู่สถานีไหนในแต่ละรอบ (สูตรเดียวกับที่ระบบใช้)
+function RotationMap() {
+  return (
+    <figure className="h-rot" aria-label="ลำดับการหมุนสถานีของแต่ละกลุ่ม">
+      <table>
+        <thead><tr><th scope="col"><span className="sr">กลุ่ม</span></th>{[1, 2, 3].map((r) => <th key={r} scope="col">รอบ {r}</th>)}</tr></thead>
+        <tbody>
+          {[1, 2, 3].map((g) => (
+            <tr key={g}>
+              <th scope="row">กลุ่ม {g}</th>
+              {[1, 2, 3].map((r) => {
+                const st = expectedStation(g, r)
+                return <td key={r}><span className="h-rot-cell" style={{ '--c': BEE[st].color }}>S{st}</span></td>
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <figcaption>รอบละ 15 นาที ระบบเปลี่ยนรอบและรหัสให้เอง</figcaption>
+    </figure>
+  )
+}
 
 function Home() {
   return (
     <div className="bee">
       <main className="h-wrap">
-        <Honeycomb className="h-comb" />
-        <div className="b-brand"><BeeLogo size={44} /><div><b>Bee Math</b><small>STATION ROTATION</small></div></div>
-        <h1 className="h-title">สมการเชิงเส้น<span className="nowrap">ตัวแปรเดียว</span><br /><span>3 สถานี × 15 นาที</span></h1>
-        <p className="h-lead">นักเรียน: เลือกสถานีที่กลุ่มของตัวเองอยู่ แล้วกรอกรหัส 4 หลักที่สถานี</p>
+        <div className="b-brand"><BeeLogo size={44} /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
+        <section className="h-hero">
+          <div>
+            <h1 className="h-title">สมการเชิงเส้น<span className="nowrap">ตัวแปรเดียว</span></h1>
+            <p className="h-lead">3 สถานี สถานีละ 15 นาที ทุกกลุ่มหมุนจนครบ นักเรียนเลือกสถานีที่กลุ่มตัวเองอยู่ แล้วกรอกรหัส 4 หลักที่สถานี</p>
+          </div>
+          <RotationMap />
+        </section>
 
-        <div className="lbl h-lbl">เช็คอินสถานี</div>
+        <h2 className="h-h2">เช็คอินสถานี</h2>
         <div className="h-stations">
           {[1, 2, 3].map((i) => (
             <Link key={i} to={`/station/${i}`} className="h-st" style={{ '--c': BEE[i].color, '--soft': BEE[i].soft, '--line-c': BEE[i].line }}>
@@ -32,7 +59,7 @@ function Home() {
           ))}
         </div>
 
-        <div className="lbl h-lbl">สำหรับครู</div>
+        <h2 className="h-h2">สำหรับครู</h2>
         <div className="h-teacher">
           <Link to="/teacher" className="h-t primary">
             <b>Dashboard ครู</b><small>ควบคุมคาบ ดูสถานะนักเรียน</small>
