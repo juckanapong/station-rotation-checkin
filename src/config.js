@@ -47,3 +47,10 @@ export const UNSURE = [
   ['addsub', 'บวก/ลบ'], ['muldiv', 'คูณ/หาร'], ['twostep', 'สองขั้นตอน'], ['bar', 'บาร์โมเดล'], ['none', 'มั่นใจทุกเรื่อง'],
 ]
 export const UNSURE_NAME = Object.fromEntries(UNSURE)
+
+// Station 3 (Bee Book): ขั้นของบาร์โมเดลที่นักเรียนยังไม่มั่นใจ (ข้อ 5 ของ Exit Ticket)
+export const BAR_UNSURE = [
+  ['draw', 'วาดบาร์จากโจทย์'], ['cut', 'ตัดส่วนที่เท่ากัน'], ['split', 'แบ่งส่วนเท่ากัน'],
+  ['write', 'เขียนสมการจากโจทย์'], ['none', 'มั่นใจทุกขั้น'],
+]
+export const BAR_UNSURE_NAME = Object.fromEntries(BAR_UNSURE)

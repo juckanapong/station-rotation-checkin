@@ -27,6 +27,7 @@
   --ink-3: #4a4233;
   --ink-2: #463f33;
   --green: #2f7f35;
+  --green-soft: #e8f4e9;
   --on-color: #fffdf8;
   --focus: #1e1a12;
   --shadow-float: 0 8px 24px rgb(30 26 18 / .18);
@@ -543,3 +544,33 @@
 .g-criteria li.met { color: var(--ink); }
 .g-criteria li.met svg { color: var(--green); }
 @media (max-width: 380px) { .eq-row { grid-template-columns: minmax(0, 1fr) 88px; } }
+
+/* ===== Station 3: Exit Ticket บาร์โมเดล ===== */
+.bb-note { margin: 4px 0 0; padding: 12px 14px; background: var(--cream); border-radius: 10px; font-size: 16px; line-height: 1.5; }
+.exit-sub { margin: 0 0 4px; font-size: 15px; }
+.exit-form .gq legend { align-items: flex-start; line-height: 1.45; }
+.exit-form .gq legend .gq-n, .sol-head .gq-n { margin-top: 1px; width: auto; min-width: 28px; padding: 0 7px; border-radius: 14px; }
+.exit-form .gq legend > span:last-child { min-width: 0; }
+.mono-eq { font-family: var(--font-display); font-size: 18px; }
+.num-row input { width: 120px; font-size: 22px; }
+.num-row .eq-msg { margin: 0; flex-basis: 100%; font-size: 15px; }
+.exit-retry { display: grid; gap: 4px; margin: 14px 0 6px; padding: 14px 16px; border-radius: 12px; background: var(--honey-soft); border: 1.5px solid var(--honey-line); font-size: 16px; line-height: 1.5; }
+.exit-retry ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.gq.redo { position: relative; }
+.redo-tag { display: inline-block; margin: -4px 0 8px 38px; padding: 2px 10px; border-radius: 12px; background: var(--red); color: var(--on-color); font-size: 14px; font-weight: 600; }
+
+.bar-fig { display: grid; gap: 0; align-content: start; margin: 4px 0 14px; max-width: 420px; }
+.bar-fig .bar-row { display: flex; gap: 0; margin: 0; min-width: 0; }
+.bar-seg { flex: 1 1 0; min-width: 0; display: grid; place-items: center; height: 40px; line-height: 1; padding: 0 2px; background: var(--green-soft); border: 1.5px solid var(--green); margin: 0 -1.5px -1.5px 0; font-family: var(--font-display); font-weight: 600; font-size: 17px; color: var(--ink); white-space: nowrap; overflow: hidden; }
+.bar-seg.total { background: var(--paper); }
+.bar-seg.ghost { background: transparent; border-style: dashed; border-color: var(--faint); color: var(--faint); font-weight: 400; }
+.bar-fig.small { max-width: 320px; margin: 8px 0; }
+.bar-fig.small .bar-seg { height: 32px; font-size: 15px; }
+
+.sol h2 { margin-bottom: 2px; }
+.sol-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 18px; }
+.sol-list li + li { border-top: 1px solid var(--line); padding-top: 16px; }
+.sol-head { display: flex; align-items: center; gap: 10px; }
+.sol-list p { margin: 4px 0 0; font-size: 16px; line-height: 1.55; }
+.bee .ans.labeled { list-style: none; padding-left: 0; }
+.bee .b-meta { list-style: none; margin: 4px 0 14px; padding: 0; display: grid; gap: 2px; font-size: 14px; color: var(--muted); }

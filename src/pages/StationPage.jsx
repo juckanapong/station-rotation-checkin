@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, UNSURE } from '../config'
+import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, UNSURE, BAR_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { useLocal, useNow } from '../hooks'
 import { BeeLogo, StationHex, Check, Digits, Skeleton } from '../bee.jsx'
@@ -206,6 +206,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
       <>
         {header}
         <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} />
+        {stationId === 3 && <Solutions list={ctx.solutions} />}
       </>
     )
   }
@@ -239,7 +240,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
       ) : !hasCheckin ? (
         <CheckIn stationId={stationId} student={student} onDone={(r) => { setLocal(r); reload() }} />
       ) : station?.evidence_kind === 'exit_ticket' ? (
-        <ExitTicket ctx={ctx} student={student} local={local} onDone={reload} />
+        <ExitTicket ctx={ctx} station={station} mine={mine} student={student} local={local} onDone={reload} />
       ) : station?.evidence_kind === 'game' ? (
         <GameEvidence station={station} student={student} local={local} onDone={reload} />
       ) : (
@@ -466,7 +467,165 @@ function GameEvidence({ station, student, local, onDone }) {
   )
 }
 
-function ExitTicket({ ctx, student, local, onDone }) {
+// Station 3: Exit Ticket บาร์โมเดลตาม Bee Book ไล่ทีละขั้น วาดบาร์ → ตัดส่วนที่เท่ากัน → แบ่งส่วนเท่ากัน → โจทย์ปัญหา
+// ผ่านเมื่อถูกอย่างน้อย rules.min_correct ข้อ (ตรวจที่เซิร์ฟเวอร์) ยังไม่ผ่านบอกข้อที่ผิดพร้อมหน้า Bee Book แล้วส่งใหม่ได้
+function ExitTicket({ ctx, station, mine, student, local, onDone }) {
+  const qs = ctx.questions
+  // ฐานข้อมูลยังไม่ได้รัน migrate_exit_ticket_bar.sql → ใช้แบบเดิม
+  if (!qs.some((q) => q.kind)) return <ExitTicketLegacy ctx={ctx} student={student} local={local} onDone={onDone} />
+  return <BarExitTicket qs={qs} station={station} mine={mine} student={student} local={local} onDone={onDone} />
+}
+
+const EMPTY_EXIT = { ans: {}, unsure: '' }
+function BarExitTicket({ qs, station, mine, student, local, onDone }) {
+  const need = Math.min(qs.length, station?.rules?.min_correct ?? 4)
+  const [saved, setSaved] = useLocal(`src_exit_${local.checkin_id}`, EMPTY_EXIT)
+  const d = { ...EMPTY_EXIT, ...(saved || {}) }
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [result, setResult] = useState(null)
+  // ผลครั้งก่อน: จากการส่งเมื่อกี้ หรือจากฐานข้อมูล (กรณีรีเฟรชหน้า)
+  const last = result || (mine?.details?.kind === 'exit' && mine.status !== 'passed'
+    ? { score: mine.score, max_score: mine.max_score, attempts: mine.details.attempts, wrong: (mine.details.wrong || []).map((label) => ({ label, hint: qs.find((q) => q.label === label)?.hint })) }
+    : null)
+  const wrongSet = new Set((last?.wrong || []).map((w) => w.label))
+  const setAns = (id, v) => { setErr(''); setSaved({ ...d, ans: { ...d.ans, [id]: v } }) }
+  const numOk = (v) => /^\s*-?\d+(\.\d+)?\s*$/.test(String(v ?? '').replace(/[−–—]/g, '-'))
+  const answered = (q) => q.kind === 'number' ? numOk(d.ans[q.id]) : d.ans[q.id] !== undefined
+  const done = qs.filter(answered).length
+  const ready = done === qs.length && !!d.unsure
+  const topRef = useRef(null)
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!ready) return
+    setBusy(true); setErr('')
+    const p_answers = Object.fromEntries(qs.map((q) => [q.id, q.kind === 'number' ? String(d.ans[q.id]).trim() : d.ans[q.id]]))
+    const { data, error } = await supabase.rpc('student_submit_exit_ticket', {
+      p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code, p_answers, p_unsure: d.unsure,
+    })
+    setBusy(false)
+    if (error) return setErr(errMsg(error))
+    if (data?.status === 'passed') { setSaved(null); buzz(30); onDone(); return }
+    setResult(data); buzz([60, 40, 60])
+    requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    onDone()
+  }
+
+  return (
+    <>
+      <section className="card game-intro">
+        <h2>ที่สถานีนี้ ฉันจะ…</h2>
+        <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
+        <ul className="can-do">
+          <li><StationHex color={BEE[3].color} size={16} />อ่านบาร์โมเดลแล้วเขียนเป็นสมการได้</li>
+          <li><StationHex color={BEE[3].color} size={16} />แก้สมการด้วยการตัดส่วนที่เท่ากันออก แล้วแบ่งส่วนที่เหลือ</li>
+          <li><StationHex color={BEE[3].color} size={16} />เปลี่ยนโจทย์ปัญหาเป็นสมการ แล้วตรวจคำตอบได้</li>
+        </ul>
+        <p className="bb-note">อ่าน Bee Book ตัวอย่างที่ 1–5 (หน้า 16–27) ก่อน แล้วทำ Exit Ticket ด้านล่าง</p>
+      </section>
+
+      <form className="card game-form exit-form" onSubmit={submit} ref={topRef}>
+        <h2>Exit Ticket</h2>
+        <p className="muted exit-sub">ตอบถูก {need} จาก {qs.length} ข้อขึ้นไปจึงผ่าน ยังไม่ผ่านแก้แล้วส่งใหม่ได้</p>
+
+        {last && (
+          <div className="exit-retry" role="status">
+            <b>ได้ {last.score}/{last.max_score} ยังไม่ผ่าน{last.attempts > 1 ? ` (ส่งครั้งที่ ${last.attempts})` : ''}</b>
+            <span>แก้ข้อที่มีป้ายสีแดง แล้วส่งใหม่ได้เลย</span>
+            <ul>
+              {last.wrong.map((w) => <li key={w.label}><b>ข้อ {w.label}</b> {w.hint ? `ลองดู ${w.hint}` : ''}</li>)}
+            </ul>
+          </div>
+        )}
+
+        {qs.map((q) => (
+          <fieldset key={q.id} className={'gq' + (wrongSet.has(q.label) ? ' redo' : '')}>
+            <legend><span className="gq-n">{q.label}</span><span>{q.question}</span></legend>
+            {wrongSet.has(q.label) && <p className="redo-tag">ข้อนี้ยังไม่ถูก</p>}
+            {q.figure && <BarFigure fig={q.figure} />}
+            {q.kind === 'number' ? (
+              <div className="timed-row num-row">
+                <input type="text" inputMode="decimal" value={d.ans[q.id] ?? ''} onChange={(e) => setAns(q.id, e.target.value)}
+                  maxLength={12} autoComplete="off" aria-label={`คำตอบข้อ ${q.label}`} placeholder="?" />
+                {q.unit && <span>{q.unit}</span>}
+                {d.ans[q.id] && !numOk(d.ans[q.id]) && <small className="eq-msg false">ใส่เป็นตัวเลข เช่น 7</small>}
+              </div>
+            ) : (
+              (q.choices || []).map((c, ci) => (
+                <label key={ci} className={'choice' + (d.ans[q.id] === ci ? ' on' : '')}>
+                  <input type="radio" name={`q${q.id}`} checked={d.ans[q.id] === ci} onChange={() => setAns(q.id, ci)} />
+                  <span className="mono-eq">{c}</span>
+                </label>
+              ))
+            )}
+          </fieldset>
+        ))}
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">5</span><span>ขั้นที่ฉันยังไม่มั่นใจ</span></legend>
+          <div className="gl-chips">
+            {BAR_UNSURE.map(([id, name]) => (
+              <label key={id} className={'gl-chip radio' + (d.unsure === id ? ' on' : '')}>
+                <input type="radio" name="unsure" checked={d.unsure === id} onChange={() => { setErr(''); setSaved({ ...d, unsure: id }) }} />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <ul className="g-criteria" aria-label="ความครบของคำตอบ">
+          <li className={done === qs.length ? 'met' : ''}><Check size={14} />ตอบแล้ว {done}/{qs.length} ข้อ</li>
+          <li className={d.unsure ? 'met' : ''}><Check size={14} />เลือกขั้นที่ยังไม่มั่นใจ (ข้อ 5)</li>
+        </ul>
+
+        {err && <div className="alert" role="alert">{err}</div>}
+        <button className="btn primary block" disabled={busy || !ready}>{busy ? 'กำลังตรวจ…' : last ? 'ส่ง Exit Ticket อีกครั้ง' : 'ส่ง Exit Ticket'}</button>
+      </form>
+    </>
+  )
+}
+
+// บาร์โมเดลแบบ Bee Book: แต่ละแถวคือบาร์ 1 แท่ง ความยาวตามค่าจริง ส่วนที่ตัดออกเป็นเส้นประ
+function BarFigure({ fig, small }) {
+  const rows = fig?.rows || []
+  const sum = (r) => r.reduce((n, s) => n + (Number(s.w) || 1), 0)
+  const max = Math.max(1, ...rows.map(sum))
+  const label = rows.map((r, i) => `บาร์${i === 0 ? 'บน' : 'ล่าง'}: ${r.map((s) => s.ghost ? `${s.t} (ตัดออก)` : s.t).join(', ')}`).join(' · ')
+  return (
+    <div className={'bar-fig' + (small ? ' small' : '')} role="img" aria-label={label}>
+      {rows.map((r, i) => (
+        <div key={i} className="bar-row" style={{ width: `${(sum(r) / max) * 100}%` }}>
+          {r.map((s, j) => (
+            <span key={j} className={'bar-seg' + (s.ghost ? ' ghost' : '') + (i > 0 ? ' total' : '')} style={{ flexGrow: Number(s.w) || 1 }}>{s.t}</span>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// เฉลยทีละขั้น แสดงหลังผ่าน Station 3
+function Solutions({ list }) {
+  if (!list?.length) return null
+  return (
+    <section className="card sol">
+      <h2>เฉลยทีละขั้น</h2>
+      <p className="muted">ทบทวนก่อนย้ายสถานี วิธีเดียวกับใน Bee Book</p>
+      <ol className="sol-list">
+        {list.map((s) => (
+          <li key={s.id}>
+            <div className="sol-head"><span className="gq-n">{s.label}</span><b className="mono-eq">{s.answer}</b></div>
+            {s.figure && <BarFigure fig={s.figure} small />}
+            {s.text && <p>{s.text}</p>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function ExitTicketLegacy({ ctx, student, local, onDone }) {
   const [ans, setAns] = useState({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')

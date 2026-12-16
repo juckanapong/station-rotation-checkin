@@ -45,6 +45,9 @@
 >
 > ถ้าติดตั้งก่อนมีแบบฟอร์มเกมของ Station 2 ให้รัน `supabase/migrate_game_station.sql` เพิ่มครั้งเดียว (รันหลัง `migrate_fix_bugs.sql`) ไม่ลบข้อมูล
 > เกณฑ์ผ่าน Station 2 แก้ได้ที่ Table Editor → `stations` → แถว id 2 → คอลัมน์ `rules` เช่น `{"min_lessons": 2, "min_timed": 8}`
+>
+> ถ้าติดตั้งก่อนมี Exit Ticket บาร์โมเดลของ Station 3 ให้รัน `supabase/migrate_exit_ticket_bar.sql` เพิ่มครั้งเดียว (รันหลัง `migrate_game_station.sql`) โจทย์ชุดเดิมจะถูกปิดไว้ ไม่ลบ
+> เกณฑ์ผ่าน Station 3 แก้ได้ที่ `stations` → แถว id 3 → `rules` เช่น `{"min_correct": 4}` ส่วนโจทย์ เฉลย และหน้า Bee Book ที่แนะนำ แก้ได้ที่ตาราง `exit_ticket_questions`
 
 ---
 

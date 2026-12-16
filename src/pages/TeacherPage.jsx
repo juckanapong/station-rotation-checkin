@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME } from '../config'
+import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME } from '../config'
 import { useNow } from '../hooks'
 import { BeeLogo, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
@@ -255,6 +255,13 @@ function DashView({ d, reload, toast }) {
   const timedList = games.map((c) => c.details.timed).filter((v) => v !== null && v !== undefined)
   const timedAvg = timedList.length ? timedList.reduce((a, b) => a + b, 0) / timedList.length : null
 
+  // Station 3 (Bee Book): ขั้นของบาร์โมเดลที่ยังไม่มั่นใจ และจำนวนครั้งที่ส่ง
+  const exits = checkins.filter((c) => c.details?.kind === 'exit')
+  const barCount = BAR_UNSURE.map(([id, name]) => ({ id, name, n: exits.filter((c) => c.details.unsure === id).length }))
+  const barMax = Math.max(1, ...barCount.map((u) => u.n))
+  const retried = exits.filter((c) => (c.details.attempts || 1) > 1).length
+  const notYet = exits.filter((c) => c.status !== 'passed').length
+
   // เวลาที่ใช้ต่อสถานี (ไม่นับที่ครูอนุมัติแทน)
   const durations = checkins
     .filter((c) => c.status === 'passed' && c.completed_at && !c.approved_by_teacher)
@@ -462,7 +469,7 @@ function DashView({ d, reload, toast }) {
                 </div>
                 {perQ.map(({ q, pct }, i) => (
                   <div key={q.id} className="b-q">
-                    <div className="b-q-top"><span title={q.question}>ข้อ {i + 1} · {q.question}</span><b className="mono">{pct}%</b></div>
+                    <div className="b-q-top"><span title={q.question}>ข้อ {q.label || i + 1} · {q.question}</span><b className="mono">{pct}%</b></div>
                     <div className="b-bar green"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
                   </div>
                 ))}
@@ -475,9 +482,10 @@ function DashView({ d, reload, toast }) {
             <h2>เรื่องที่ยังไม่มั่นใจ</h2>
             {games.length === 0 ? <p className="muted">ยังไม่มีคนส่งหลักฐาน Bee Math Game</p> : (
               <>
-                <p className="muted small" style={{ margin: '4px 0 14px' }}>
-                  Bee Math Game · ส่งแล้ว {games.length} คน{timedAvg !== null && <> · ผึ้งเร่งรีบเฉลี่ย <b className="mono">{+timedAvg.toFixed(1)}</b> ข้อ ({timedList.length} คนเล่น)</>}
-                </p>
+                <ul className="b-meta">
+                  <li>Bee Math Game ส่งแล้ว {games.length} คน</li>
+                  {timedAvg !== null && <li>ผึ้งเร่งรีบเฉลี่ย <b className="mono">{+timedAvg.toFixed(1)}</b> ข้อ ({timedList.length} คนเล่น)</li>}
+                </ul>
                 {unsureCount.map((u) => (
                   <div key={u.id} className={'b-q' + (u.id === 'none' ? ' calm' : '')}>
                     <div className="b-q-top"><span>{u.name}</span><b className="mono">{u.n} คน</b></div>
@@ -485,6 +493,26 @@ function DashView({ d, reload, toast }) {
                   </div>
                 ))}
                 <p className="muted small" style={{ margin: '4px 0 0' }}>นักเรียนเลือกเองตอนส่งหลักฐาน ใช้สรุปท้ายคาบได้</p>
+              </>
+            )}
+          </div>
+
+          <div className="panel b-game b-bar-unsure">
+            <h2>ขั้นบาร์โมเดลที่ยังไม่มั่นใจ</h2>
+            {exits.length === 0 ? <p className="muted">ยังไม่มีคนส่ง Exit Ticket ของ Bee Book</p> : (
+              <>
+                <ul className="b-meta">
+                  <li>Bee Book ส่งแล้ว {exits.length} คน</li>
+                  {notYet > 0 && <li>ยังไม่ผ่าน <b>{notYet}</b> คน</li>}
+                  {retried > 0 && <li>ส่งใหม่ {retried} คน</li>}
+                </ul>
+                {barCount.map((u) => (
+                  <div key={u.id} className={'b-q' + (u.id === 'none' ? ' calm' : '')}>
+                    <div className="b-q-top"><span>{u.name}</span><b className="mono">{u.n} คน</b></div>
+                    <div className={'b-bar' + (u.id === 'none' ? ' green' : '')}><i style={{ transform: `scaleX(${u.n / barMax})` }} /></div>
+                  </div>
+                ))}
+                <p className="muted small" style={{ margin: '4px 0 0' }}>ข้อ 5 ของ Exit Ticket ใช้เลือกขั้นที่จะทบทวนท้ายคาบ</p>
               </>
             )}
           </div>
@@ -622,16 +650,22 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload,
                 <dt>ผึ้งเร่งรีบ</dt><dd>{checkin.details.timed ?? '-'}{checkin.details.timed != null && ' ข้อ'}</dd>
                 <dt>ยังไม่มั่นใจ</dt><dd>{UNSURE_NAME[checkin.details.unsure] || '-'}</dd>
               </>
+            ) : checkin.details?.kind === 'exit' ? (
+              <>
+                <dt>Exit Ticket</dt><dd>{checkin.score}/{checkin.max_score}{checkin.status !== 'passed' && ` (ต้องถูก ${checkin.details.need} ข้อ)`}</dd>
+                <dt>ส่งแล้ว</dt><dd>{checkin.details.attempts || 1} ครั้ง</dd>
+                <dt>ยังไม่มั่นใจ</dt><dd>{BAR_UNSURE_NAME[checkin.details.unsure] || '-'}</dd>
+              </>
             ) : (
               <><dt>หลักฐาน</dt><dd className="ev">{checkin.evidence || '-'}</dd></>
             )}
           </dl>
         )}
         {myAns.length > 0 && (
-          <ol className="ans">
+          <ol className={"ans" + (questions.some((q) => q.label) ? " labeled" : "")}>
             {questions.map((q) => {
               const a = myAns.find((x) => x.question_id === q.id)
-              return <li key={q.id} className={a?.is_correct ? 'ok' : 'bad'}>{q.question}<br /><b>{a ? q.choices[a.answer_index] : '–'}</b> <span className="ans-tag">{a?.is_correct ? 'ถูก' : 'ผิด'}</span></li>
+              return <li key={q.id} className={a?.is_correct ? 'ok' : 'bad'}>{q.label ? `${q.label}. ` : ''}{q.question}<br /><b>{!a ? '–' : q.kind === 'number' ? `${a.answer_text ?? '–'}${q.unit ? ` ${q.unit}` : ''}` : q.choices?.[a.answer_index]}</b> <span className="ans-tag">{a?.is_correct ? 'ถูก' : 'ผิด'}</span></li>
             })}
           </ol>
         )}
