@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { THEME, BEE, expectedStation, fmtClock } from '../config'
+import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, UNSURE } from '../config'
+import { checkEquation, fmtNum } from '../equation'
 import { useLocal, useNow } from '../hooks'
 import { BeeLogo, StationHex, Check, Digits, Skeleton } from '../bee.jsx'
 
@@ -239,6 +240,8 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
         <CheckIn stationId={stationId} student={student} onDone={(r) => { setLocal(r); reload() }} />
       ) : station?.evidence_kind === 'exit_ticket' ? (
         <ExitTicket ctx={ctx} student={student} local={local} onDone={reload} />
+      ) : station?.evidence_kind === 'game' ? (
+        <GameEvidence station={station} student={student} local={local} onDone={reload} />
       ) : (
         <Evidence station={station} student={student} local={local} onDone={reload} />
       )}
@@ -323,6 +326,143 @@ function Evidence({ station, student, local, onDone }) {
       {err && <div className="alert">{err}</div>}
       <button className="btn primary block" disabled={busy || !ok}>{busy ? 'กำลังส่ง…' : 'ส่งหลักฐาน'}</button>
     </form>
+  )
+}
+
+// Station 2: นักเรียนบอกว่าได้เรียนอะไรจากเกม 4 ข้อ ระบบตรวจสมการด้วยการแทนค่าทันที
+// เกณฑ์ผ่าน (ตรวจซ้ำที่เซิร์ฟเวอร์): สมการถูก และ (ผ่านบทเรียน >= min_lessons หรือ ผึ้งเร่งรีบ >= min_timed)
+const EMPTY_GAME = { lessons: [], eq: '', x: '', timed: '', unsure: '' }
+function GameEvidence({ station, student, local, onDone }) {
+  const rules = station?.rules || {}
+  const minL = rules.min_lessons ?? 2
+  const minT = rules.min_timed ?? 8
+  const url = rules.game_url || GAME_URL
+  // เก็บร่างไว้ในเครื่อง: สลับไปแท็บเกมแล้วกลับมา ข้อมูลที่กรอกไม่หาย
+  const [saved, setSaved] = useLocal(`src_game_${local.checkin_id}`, EMPTY_GAME)
+  const d = { ...EMPTY_GAME, ...(saved || {}) }
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const set = (patch) => { setErr(''); setSaved({ ...d, ...patch }) }
+  const toggle = (id) => set({ lessons: d.lessons.includes(id) ? d.lessons.filter((x) => x !== id) : [...d.lessons, id] })
+
+  const chk = useMemo(() => checkEquation(d.eq, d.x), [d.eq, d.x])
+  const timedValid = d.timed === '' || /^\d{1,3}$/.test(d.timed)
+  const timedN = d.timed !== '' && timedValid ? parseInt(d.timed, 10) : 0
+  const eqOk = chk.status === 'ok'
+  const playOk = d.lessons.length >= minL || timedN >= minT
+  const ready = eqOk && playOk && !!d.unsure && timedValid
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!ready) return
+    setBusy(true); setErr('')
+    const { error } = await supabase.rpc('student_submit_game', {
+      p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code,
+      p_lessons: d.lessons, p_equation: d.eq, p_x: d.x, p_timed: d.timed === '' ? null : timedN, p_unsure: d.unsure,
+    })
+    setBusy(false)
+    if (error) return setErr(errMsg(error))
+    setSaved(null)
+    onDone()
+  }
+
+  const eqMsg = {
+    ok: <><Check size={16} /> แทน x = {d.x.trim()}: {chk.sub} ได้ {fmtNum(chk.lhs)} = {fmtNum(chk.rhs)} เป็นจริง</>,
+    false: <>แทน x = {d.x.trim()}: {chk.sub} ได้ข้างซ้าย {fmtNum(chk.lhs)} แต่ข้างขวา {fmtNum(chk.rhs)} ยังไม่เท่ากัน ลองตรวจอีกครั้ง</>,
+    trivial: <>ใส่สมการจากเกมที่ต้องคำนวณ เช่น 3x + 4 = 19 ไม่ใช่แค่ x = คำตอบ</>,
+    badx: <>ค่า x ต้องเป็นตัวเลข เช่น 5, -3 หรือ 2.5</>,
+    invalid: <>ยังอ่านสมการไม่ได้ ลองเขียนแบบ 3x + 4 = 19 หรือ 2(x + 3) = 14</>,
+  }[chk.status]
+
+  return (
+    <>
+      <section className="card game-intro">
+        <h2>ที่สถานีนี้ ฉันจะ…</h2>
+        <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
+        <ul className="can-do">
+          <li><StationHex color={BEE[2].color} size={16} />บอกได้ว่า x ในสมการคืออะไร</li>
+          <li><StationHex color={BEE[2].color} size={16} />ตรวจได้ว่าคำตอบถูกไหม ด้วยการแทนค่ากลับลงไป</li>
+          <li><StationHex color={BEE[2].color} size={16} />แก้สมการอย่าง 3x + 4 = 19 ได้</li>
+        </ul>
+        <a className="btn primary block game-open" href={url} target="_blank" rel="noopener noreferrer">เปิดเกม Bee Math</a>
+        <details className="game-paths">
+          <summary>เล่นอะไรในเกมดี</summary>
+          <p><b>เพิ่งเริ่มเรียนเรื่องนี้</b> เลือก "เริ่มจากพื้นฐาน" เล่นบทที่ 1 ให้ผ่านทีละบทเรียน แล้วไปเล่น "ผึ้งเร่งรีบ" ในแท็บฝึกฝน</p>
+          <p><b>มั่นใจแล้ว</b> เลือก "ทดสอบวัดระดับ" แล้วเล่นบทเรียนที่เกมพาไป เช่น สมการสองขั้นตอน หรือแก้สมการด้วยบาร์โมเดล</p>
+          <p className="muted">ใช้มือถือเครื่องเดิมและเบราว์เซอร์เดิม ความคืบหน้าในเกมจะไม่หาย</p>
+        </details>
+      </section>
+
+      <form className="card game-form" onSubmit={submit}>
+        <h2>ส่งหลักฐานว่าได้เรียนอะไร</h2>
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">1</span>บทเรียนที่ฉันเล่นผ่าน</legend>
+          {GAME_LESSONS.map((g) => (
+            <div key={g.unit} className="gl-unit">
+              <small>{g.unit}</small>
+              <div className="gl-chips">
+                {g.items.map(([id, name]) => (
+                  <label key={id} className={'gl-chip' + (d.lessons.includes(id) ? ' on' : '')}>
+                    <input type="checkbox" checked={d.lessons.includes(id)} onChange={() => toggle(id)} />
+                    <Check size={14} />{name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </fieldset>
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">2</span>สมการ 1 ข้อที่ฉันแก้ได้ในเกม</legend>
+          <div className="eq-row">
+            <label className="eq-field">สมการ
+              <input type="text" value={d.eq} onChange={(e) => set({ eq: e.target.value })} placeholder="3x + 4 = 19"
+                autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={80} aria-describedby="eq-msg" />
+            </label>
+            <label className="eq-field x">x =
+              <input type="text" value={d.x} onChange={(e) => set({ x: e.target.value })} placeholder="5"
+                autoComplete="off" maxLength={20} aria-describedby="eq-msg" />
+            </label>
+          </div>
+          <p id="eq-msg" className={'eq-msg ' + chk.status} aria-live="polite">
+            {eqMsg || 'พิมพ์สมการและค่า x แล้วระบบจะแทนค่าให้ดูว่าเป็นจริงไหม'}
+          </p>
+        </fieldset>
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">3</span>ผึ้งเร่งรีบ: ข้อที่ถูกมากที่สุด</legend>
+          <div className="timed-row">
+            <input type="text" inputMode="numeric" value={d.timed} onChange={(e) => set({ timed: e.target.value.trim() })}
+              maxLength={3} autoComplete="off" aria-label="จำนวนข้อที่ถูกในผึ้งเร่งรีบ" placeholder="0" />
+            <span>ข้อ</span>
+            <small className="muted">ไม่ได้เล่นเว้นว่างได้</small>
+          </div>
+          {!timedValid && <p className="eq-msg false">กรอกเป็นจำนวนเต็ม เช่น 9</p>}
+        </fieldset>
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">4</span>เรื่องที่ฉันยังไม่มั่นใจ</legend>
+          <div className="gl-chips">
+            {UNSURE.map(([id, name]) => (
+              <label key={id} className={'gl-chip radio' + (d.unsure === id ? ' on' : '')}>
+                <input type="radio" name="unsure" checked={d.unsure === id} onChange={() => set({ unsure: id })} />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <ul className="g-criteria" aria-label="เกณฑ์ผ่านสถานี">
+          <li className={eqOk ? 'met' : ''}><Check size={14} />แก้สมการได้ถูกต้อง (ข้อ 2)</li>
+          <li className={playOk ? 'met' : ''}><Check size={14} />ผ่านบทเรียน {d.lessons.length}/{minL} บท หรือ ผึ้งเร่งรีบ {timedN}/{minT} ข้อ</li>
+          <li className={d.unsure ? 'met' : ''}><Check size={14} />เลือกเรื่องที่ยังไม่มั่นใจ (ข้อ 4)</li>
+        </ul>
+
+        {err && <div className="alert" role="alert">{err}</div>}
+        <button className="btn primary block" disabled={busy || !ready}>{busy ? 'กำลังส่ง…' : 'ส่งหลักฐาน'}</button>
+      </form>
+    </>
   )
 }
 

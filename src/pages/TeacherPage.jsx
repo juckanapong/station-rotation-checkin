@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN } from '../config'
+import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME } from '../config'
 import { useNow } from '../hooks'
 import { BeeLogo, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
@@ -248,6 +248,13 @@ function DashView({ d, reload, toast }) {
     return { q, pct: a.length ? Math.round((a.filter((x) => x.is_correct).length / a.length) * 100) : 0 }
   })
 
+  // Station 2 (เกม): เรื่องที่ยังไม่มั่นใจ และคะแนนผึ้งเร่งรีบ
+  const games = checkins.filter((c) => c.details?.kind === 'game')
+  const unsureCount = UNSURE.map(([id, name]) => ({ id, name, n: games.filter((c) => c.details.unsure === id).length }))
+  const unsureMax = Math.max(1, ...unsureCount.map((u) => u.n))
+  const timedList = games.map((c) => c.details.timed).filter((v) => v !== null && v !== undefined)
+  const timedAvg = timedList.length ? timedList.reduce((a, b) => a + b, 0) / timedList.length : null
+
   // เวลาที่ใช้ต่อสถานี (ไม่นับที่ครูอนุมัติแทน)
   const durations = checkins
     .filter((c) => c.status === 'passed' && c.completed_at && !c.approved_by_teacher)
@@ -463,6 +470,24 @@ function DashView({ d, reload, toast }) {
               </>
             )}
           </div>
+
+          <div className="panel b-game">
+            <h2>เรื่องที่ยังไม่มั่นใจ</h2>
+            {games.length === 0 ? <p className="muted">ยังไม่มีคนส่งหลักฐาน Bee Math Game</p> : (
+              <>
+                <p className="muted small" style={{ margin: '4px 0 14px' }}>
+                  Bee Math Game · ส่งแล้ว {games.length} คน{timedAvg !== null && <> · ผึ้งเร่งรีบเฉลี่ย <b className="mono">{+timedAvg.toFixed(1)}</b> ข้อ ({timedList.length} คนเล่น)</>}
+                </p>
+                {unsureCount.map((u) => (
+                  <div key={u.id} className={'b-q' + (u.id === 'none' ? ' calm' : '')}>
+                    <div className="b-q-top"><span>{u.name}</span><b className="mono">{u.n} คน</b></div>
+                    <div className={'b-bar' + (u.id === 'none' ? ' green' : '')}><i style={{ transform: `scaleX(${u.n / unsureMax})` }} /></div>
+                  </div>
+                ))}
+                <p className="muted small" style={{ margin: '4px 0 0' }}>นักเรียนเลือกเองตอนส่งหลักฐาน ใช้สรุปท้ายคาบได้</p>
+              </>
+            )}
+          </div>
         </div>
       </section>
 
@@ -590,7 +615,16 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload,
             <dt>สถานะ</dt><dd>{checkin.status === 'passed' ? 'ผ่านแล้ว' : 'อยู่ในสถานี'}{checkin.approved_by_teacher && ' (ครูอนุมัติ)'}</dd>
             <dt>เวลาเข้า</dt><dd>{fmtTime(checkin.checked_in_at)} (รอบที่ {checkin.round})</dd>
             {checkin.completed_at && <><dt>เวลาผ่าน</dt><dd>{fmtTime(checkin.completed_at)}</dd></>}
-            <dt>หลักฐาน</dt><dd className="ev">{checkin.evidence || '-'}</dd>
+            {checkin.details?.kind === 'game' ? (
+              <>
+                <dt>บทเรียนที่ผ่าน</dt><dd>{checkin.details.lessons?.length ? checkin.details.lessons.map((id) => GAME_LESSON_NAME[id] || id).join(', ') : '-'}</dd>
+                <dt>สมการที่แก้</dt><dd className="mono">{checkin.details.equation} ได้ x = {checkin.details.x} <Check size={14} /></dd>
+                <dt>ผึ้งเร่งรีบ</dt><dd>{checkin.details.timed ?? '-'}{checkin.details.timed != null && ' ข้อ'}</dd>
+                <dt>ยังไม่มั่นใจ</dt><dd>{UNSURE_NAME[checkin.details.unsure] || '-'}</dd>
+              </>
+            ) : (
+              <><dt>หลักฐาน</dt><dd className="ev">{checkin.evidence || '-'}</dd></>
+            )}
           </dl>
         )}
         {myAns.length > 0 && (

@@ -42,6 +42,9 @@
 > ถ้าเคยรัน `schema.sql` เวอร์ชันก่อนที่จะมีการเปลี่ยนรอบอัตโนมัติ ให้รัน `supabase/migrate_auto_advance.sql` เพิ่มครั้งเดียว (ไม่ลบข้อมูล)
 >
 > ถ้าติดตั้งก่อนเดือนธันวาคม 2026 ให้รัน `supabase/migrate_fix_bugs.sql` เพิ่มครั้งเดียวด้วย (หน้านักเรียนแสดง "จบกิจกรรมแล้ว" หลังจบคาบ และเช็คอินซ้ำได้เมื่อเปลี่ยนเครื่อง)
+>
+> ถ้าติดตั้งก่อนมีแบบฟอร์มเกมของ Station 2 ให้รัน `supabase/migrate_game_station.sql` เพิ่มครั้งเดียว (รันหลัง `migrate_fix_bugs.sql`) ไม่ลบข้อมูล
+> เกณฑ์ผ่าน Station 2 แก้ได้ที่ Table Editor → `stations` → แถว id 2 → คอลัมน์ `rules` เช่น `{"min_lessons": 2, "min_timed": 8}`
 
 ---
 
@@ -140,6 +143,7 @@ src/pages/QrPage.jsx       หน้าพิมพ์ QR
 src/pages/ScreenPage.jsx   จอห้องเรียน (โปรเจกเตอร์)
 src/pages/DisplayPage.jsx  จอแสดงรหัสสถานี
 src/bee.css, src/bee.jsx   ธีม Bee Math ของหน้าครูและจอห้องเรียน
-src/config.js              สีสถานี ลำดับหมุนเวียน ค่าตั้งค่า
+src/config.js              สีสถานี ลำดับหมุนเวียน ค่าตั้งค่า รายชื่อบทเรียนในเกม
+src/equation.js            ตรวจสมการด้วยการแทนค่า (กติกาเดียวกับ _eq_check ใน SQL)
 .github/workflows/deploy.yml  deploy ขึ้น GitHub Pages อัตโนมัติ
 ```

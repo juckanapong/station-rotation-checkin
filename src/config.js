@@ -32,3 +32,18 @@ export function fmtTime(iso) {
   if (!iso) return ''
   return new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 }
+
+// Station 2: บทเรียนในเกม Bee Math (ชื่อตรงกับในเกม) · id ต้องตรงกับ allowed ใน supabase/migrate_game_station.sql
+export const GAME_URL = 'https://juckanapong.github.io/Bee-math/'
+export const GAME_LESSONS = [
+  { unit: 'เริ่มต้น', items: [['placement', 'ทดสอบวัดระดับ (10 ข้อ)']] },
+  { unit: 'บทที่ 1 รู้จักสมการตัวแปรเดียว', items: [['u1l1', 'สมการคืออะไร?'], ['u1l2', 'คำตอบของสมการ'], ['u1l3', 'สมการเหมือนตาชั่ง'], ['u1-test', 'ด่านทดสอบบทที่ 1']] },
+  { unit: 'บทที่ 2 การแก้สมการแบบพื้นฐาน', items: [['u2l1', 'บวกและลบ'], ['u2l2', 'คูณและหาร'], ['u2l3', 'สมการสองขั้นตอน'], ['u2-test', 'ด่านทดสอบบทที่ 2']] },
+  { unit: 'บทที่ 3 บาร์โมเดลช่วยแก้สมการ', items: [['u3l1', 'อ่านบาร์โมเดล'], ['u3l2', 'สร้างบาร์โมเดล'], ['u3l3', 'แก้สมการด้วยบาร์โมเดล'], ['u3-test', 'ด่านทดสอบบทที่ 3']] },
+  { unit: 'บทที่ 4 ขึ้นไป', items: [['u4plus', 'เล่นบทที่ 4 ขึ้นไปแล้ว']] },
+]
+export const GAME_LESSON_NAME = Object.fromEntries(GAME_LESSONS.flatMap((g) => g.items))
+export const UNSURE = [
+  ['addsub', 'บวก/ลบ'], ['muldiv', 'คูณ/หาร'], ['twostep', 'สองขั้นตอน'], ['bar', 'บาร์โมเดล'], ['none', 'มั่นใจทุกเรื่อง'],
+]
+export const UNSURE_NAME = Object.fromEntries(UNSURE)
