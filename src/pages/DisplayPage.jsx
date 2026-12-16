@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
-import { THEME, expectedStation, fmtClock } from '../config'
+import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
+import { BeeLogo, StationHex } from '../bee.jsx'
 
 // จอแสดงรหัสของสถานี (เปิดบนแท็บเล็ต/โน้ตบุ๊กของครูที่วางไว้ที่สถานี ต้องล็อกอินครู)
 export default function DisplayPage() {
@@ -43,23 +44,39 @@ export default function DisplayPage() {
     if (timeUp && s.current_round < 3) advanceIfDue(s, now).then((ok) => ok && load())
   }, [timeUp, s, now, load])
 
-  const th = THEME[id]
-  if (!th) return <p className="wrap">ไม่พบสถานี</p>
-  if (authed === false) return <div className="wrap narrow"><p>ต้องล็อกอินครูก่อน</p><Link to="/teacher">ไปหน้าล็อกอิน</Link></div>
+  const bee = BEE[id]
+  if (!bee) return <div className="bee"><p className="wrap">ไม่พบสถานี</p></div>
+  if (authed === false) {
+    return (
+      <div className="bee"><div className="wrap narrow" style={{ paddingTop: 60 }}>
+        <h1 className="title">ต้องล็อกอินครูก่อน</h1>
+        <p>จอนี้แสดงรหัสสถานี จึงเปิดได้เฉพาะเครื่องที่ล็อกอินครูไว้</p>
+        <Link className="btn primary" to="/teacher">ไปหน้าล็อกอิน</Link>
+      </div></div>
+    )
+  }
 
   const running = s?.status === 'running'
   const group = running ? [1, 2, 3].find((g) => expectedStation(g, s.current_round) === id) : null
+  const pct = running && endsAt ? Math.min(100, Math.max(0, 100 - ((endsAt - now) / (s.round_minutes * 60000)) * 100)) : 0
 
   return (
-    <div className="display" style={{ '--c': th.color }}>
-      <div className="d-label">{th.label}</div>
+    <div className="dsp" style={{ '--c': bee.color, '--soft': bee.soft, '--line-c': bee.line }}>
+      <div className="dsp-top">
+        <span className="dsp-brand kanit"><BeeLogo size={40} />Bee Math</span>
+        {running && <span className="dsp-round mono">รอบที่ {s.current_round}/3</span>}
+      </div>
+      <div className="dsp-tag mono"><StationHex color={bee.color} size={48} />S{id}<span className="kanit">{bee.short}</span></div>
       {running ? (
         <>
-          <div className="d-sub">รอบที่ {s.current_round}/3 · กลุ่ม {group}</div>
-          <div className="d-code">{code || '----'}</div>
-          <div className="d-timer">{endsAt ? fmtClock(endsAt - now) : ''}</div>
+          <div className="dsp-group kanit">กลุ่ม {group} อยู่ที่นี่</div>
+          <div className="dsp-code mono">{code || '----'}</div>
+          <div className="dsp-timer">
+            <b className={'mono' + (timeUp ? ' over' : '')}>{endsAt ? fmtClock(endsAt - now) : ''}</b>
+            <div className="dsp-track"><i style={{ width: pct + '%' }} /></div>
+          </div>
         </>
-      ) : <div className="d-sub">รอครูเริ่มรอบ</div>}
+      ) : <div className="dsp-wait kanit">รอครูเริ่มรอบ</div>}
     </div>
   )
 }

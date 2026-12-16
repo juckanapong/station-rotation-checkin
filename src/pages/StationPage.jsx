@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { THEME, expectedStation, fmtClock } from '../config'
+import { THEME, BEE, expectedStation, fmtClock } from '../config'
 import { useLocal, useNow } from '../hooks'
+import { BeeLogo, StationHex } from '../bee.jsx'
 
 const POLL_MS = 5000
 
@@ -53,22 +54,31 @@ export default function StationPage() {
   // พอเวลาหมด โหลดใหม่ทันที ไม่ต้องรอรอบ poll ถัดไป
   useEffect(() => { if (timeUp) load() }, [timeUp, load])
 
-  if (!theme) return <div className="wrap narrow"><p>ไม่พบสถานีนี้</p><Link to="/">กลับหน้าแรก</Link></div>
+  if (!theme) return <div className="bee"><div className="wrap narrow"><p>ไม่พบสถานีนี้</p><Link to="/">กลับหน้าแรก</Link></div></div>
 
+  const bee = BEE[stationId]
   return (
-    <div className="station-page" style={{ '--c': theme.color, '--soft': theme.soft }}>
-      <header className="st-head">
-        <div className="st-head-in">
-          <div className="st-label">{theme.label} {station && <span className="pill">{station.mode}</span>}</div>
+    <div className="bee bee-st" style={{ '--c': bee.color, '--soft': bee.soft, '--line-c': bee.line }}>
+      <header className="bs-head">
+        <div className="bs-head-in">
+          <div className="bs-brand">
+            <Link to="/" className="b-brand" aria-label="กลับหน้าแรก"><BeeLogo size={28} /><div><b>Bee Math</b></div></Link>
+            {session?.status === 'running' && <span className="bs-round mono">รอบที่ {session.current_round}/3</span>}
+          </div>
+          <div className="bs-tag">
+            <StationHex color={bee.color} size={22} />
+            <b className="mono">S{stationId}</b>
+            {station && <span className="mono">{station.mode}</span>}
+          </div>
           <h1>{station?.name || '...'}</h1>
           {station?.subtitle && <p>{station.subtitle}</p>}
+          {session?.status === 'running' && (
+            <div className="bs-timer">
+              <b className={'mono' + (timeUp ? ' over' : '')}>{remaining === null ? '--:--' : fmtClock(remaining)}</b>
+              <div className="b-track"><i style={{ width: `${remaining === null ? 0 : Math.min(100, Math.max(0, 100 - (remaining / (session.round_minutes * 60000)) * 100))}%` }} /></div>
+            </div>
+          )}
         </div>
-        {session?.status === 'running' && (
-          <div className="st-timer">
-            <small>รอบที่ {session.current_round}/3</small>
-            <b className={timeUp ? 'over' : ''}>{remaining === null ? '--:--' : fmtClock(remaining)}</b>
-          </div>
-        )}
       </header>
 
       <main className="wrap narrow">
@@ -144,7 +154,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
       <>
         {header}
         <section className="card center">
-          <div className="big-icon">⏳</div>
+          <div className="big-icon"><BeeLogo size={64} /></div>
           <h2>รอครูเริ่มรอบกิจกรรม</h2>
           <p className="muted">หน้านี้จะอัปเดตเองเมื่อครูกดเริ่มรอบ</p>
         </section>
@@ -291,12 +301,12 @@ function Done({ stationId, mine, student, session, passedAll }) {
   const next = session.current_round < 3 ? expectedStation(student.group_no, session.current_round + 1) : null
   return (
     <section className="card center done">
-      <div className="check">✓</div>
+      <div className="check"><svg width="88" height="98" viewBox="0 0 34 38" aria-hidden="true"><polygon points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" /><path d="M10 19.5l5 5 9-10" fill="none" stroke="#1e1a12" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
       <h2>ผ่าน Station {stationId} แล้ว</h2>
       {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
       <div className="progress-dots">
         {[1, 2, 3].map((i) => (
-          <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': THEME[i].color }}>S{i}</span>
+          <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': BEE[i].color }}><StationHex color={passedAll.includes(i) ? '#fff' : BEE[i].color} size={14} />S{i}</span>
         ))}
       </div>
       {next ? <p>รอบถัดไปไปที่ <b>Station {next}</b> เมื่อครูให้สัญญาณ</p> : <p>ครบทุกสถานีแล้ว เยี่ยมมาก!</p>}

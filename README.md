@@ -17,6 +17,7 @@
 | `#/station/1` `#/station/2` `#/station/3` | หน้าเช็คอินของนักเรียนแต่ละสถานี (QR ลิงก์มาที่นี่) | ไม่ต้อง |
 | `#/teacher` | Dashboard ครู + แก้รายชื่อนักเรียน | ครู |
 | `#/qr` | พิมพ์ QR Code ของ 3 สถานี | ไม่ต้อง |
+| `#/screen` | จอห้องเรียน เปิดบนโปรเจกเตอร์: เวลา รหัสทั้ง 3 สถานี และกลุ่มที่อยู่แต่ละสถานี | ครู |
 | `#/display/1` (2, 3) | จอแสดงรหัสสถานีตัวใหญ่ วางไว้ที่สถานี | ครู |
 
 ---
@@ -134,7 +135,9 @@ supabase/schema.sql        ตาราง สิทธิ์ ฟังก์ช
 src/pages/StationPage.jsx  หน้าเช็คอินนักเรียน
 src/pages/TeacherPage.jsx  Dashboard ครู + จัดการรายชื่อ
 src/pages/QrPage.jsx       หน้าพิมพ์ QR
+src/pages/ScreenPage.jsx   จอห้องเรียน (โปรเจกเตอร์)
 src/pages/DisplayPage.jsx  จอแสดงรหัสสถานี
+src/bee.css, src/bee.jsx   ธีม Bee Math ของหน้าครูและจอห้องเรียน
 src/config.js              สีสถานี ลำดับหมุนเวียน ค่าตั้งค่า
 .github/workflows/deploy.yml  deploy ขึ้น GitHub Pages อัตโนมัติ
 ```

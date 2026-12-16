@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { THEME, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN } from '../config'
+import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN } from '../config'
 import { useNow } from '../hooks'
+import { BeeLogo, Hex, StationHex, Honeycomb, RoundMarks } from '../bee.jsx'
+
+const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
+const fmtDur = (ms) => fmtClock(ms)
+const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
 export default function TeacherPage() {
   const [session, setSession] = useState(undefined)
@@ -19,19 +24,20 @@ export default function TeacherPage() {
     supabase.rpc('is_teacher').then(({ data }) => setIsTeacher(Boolean(data)))
   }, [session])
 
-  if (session === undefined) return <p className="wrap muted">กำลังโหลด...</p>
-  if (!session) return <Login />
-  if (isTeacher === null) return <p className="wrap muted">กำลังตรวจสิทธิ์...</p>
-  if (!isTeacher) {
-    return (
+  let body
+  if (session === undefined) body = <p className="wrap muted">กำลังโหลด...</p>
+  else if (!session) body = <Login />
+  else if (isTeacher === null) body = <p className="wrap muted">กำลังตรวจสิทธิ์...</p>
+  else if (!isTeacher) {
+    body = (
       <div className="wrap narrow">
         <h1 className="title">บัญชีนี้ไม่มีสิทธิ์ครู</h1>
         <p>เพิ่มอีเมล <b>{session.user.email}</b> ในตาราง <code>teachers</code> ของ Supabase ก่อน</p>
         <button className="btn" onClick={() => supabase.auth.signOut()}>ออกจากระบบ</button>
       </div>
     )
-  }
-  return <Dashboard email={session.user.email} />
+  } else return <Dashboard email={session.user.email} />
+  return <div className="bee">{body}</div>
 }
 
 function Login() {
@@ -47,13 +53,14 @@ function Login() {
     if (error) setErr(errMsg(error))
   }
   return (
-    <div className="wrap narrow">
+    <div className="wrap narrow" style={{ paddingTop: 60 }}>
       <form className="card" onSubmit={submit}>
+        <div className="b-brand" style={{ marginBottom: 12 }}><BeeLogo /><div><b>Bee Math</b><small>STATION ROTATION</small></div></div>
         <h1 className="title">เข้าสู่ระบบครู</h1>
         <label className="field">อีเมล<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
         <label className="field">รหัสผ่าน<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></label>
         {err && <div className="alert">{err}</div>}
-        <button className="btn primary block" disabled={busy}>{busy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}</button>
+        <button className="btn primary block" disabled={busy} style={{ justifyContent: 'center' }}>{busy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}</button>
       </form>
     </div>
   )
@@ -117,22 +124,26 @@ function Dashboard({ email }) {
   const [tab, setTab] = useState('dash')
 
   return (
-    <div className="teacher">
-      <header className="t-head">
-        <div className="t-head-in">
-          <h1>Station Rotation · Dashboard ครู</h1>
-          <nav className="tabs">
+    <div className="bee">
+      <header className="b-head">
+        <div className="b-head-in">
+          <div className="b-brand"><BeeLogo /><div><b>Bee Math</b><small>STATION ROTATION</small></div></div>
+          <nav className="b-nav" aria-label="เมนูครู">
             <button className={tab === 'dash' ? 'on' : ''} onClick={() => setTab('dash')}>Dashboard</button>
             <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>รายชื่อนักเรียน</button>
             <Link to="/qr">QR Code</Link>
           </nav>
-          <div className="t-user">
-            <span>{email}</span>
-            <button className="link light" onClick={() => supabase.auth.signOut()}>ออกจากระบบ</button>
+          <div className="b-user">
+            <Link className="b-screen-btn" to="/screen" target="_blank">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1" /><path d="M5 14.5h6" /></svg>
+              เปิดจอห้องเรียน
+            </Link>
+            <span className="mono">{email}</span>
+            <button className="btn ghost small" onClick={() => supabase.auth.signOut()}>ออกจากระบบ</button>
           </div>
         </div>
       </header>
-      <main className="wrap wide">
+      <main className="b-main">
         {err && <div className="alert">{err}</div>}
         {!d ? <p className="muted">กำลังโหลดข้อมูล...</p>
           : tab === 'dash' ? <DashView d={d} reload={reload} />
@@ -149,7 +160,7 @@ function DashView({ d, reload }) {
   const now = useNow()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
-  const [ask, setAsk] = useState(null) // ยืนยันการกระทำ
+  const [ask, setAsk] = useState(false) // ยืนยันจบคาบ
   const [detail, setDetail] = useState(null) // { student, stationId }
 
   const active = students.filter((s) => s.active)
@@ -158,13 +169,18 @@ function DashView({ d, reload }) {
     checkins.forEach((c) => { m[`${c.student_id}-${c.station_id}`] = c })
     return m
   }, [checkins])
+  const nameOf = useMemo(() => Object.fromEntries(students.map((s) => [s.id, s.name])), [students])
 
-  const running = session && session.status === 'running'
+  const status = session?.status || 'none'
+  const running = status === 'running'
   const round = session?.current_round || 0
-  const endsAt = session?.round_started_at ? new Date(session.round_started_at).getTime() + session.round_minutes * 60000 : null
+  const minutes = session?.round_minutes || 15
+  const startMs = session?.round_started_at ? new Date(session.round_started_at).getTime() : null
+  const endsAt = startMs ? startMs + minutes * 60000 : null
   const remaining = endsAt ? endsAt - now : null
-  const elapsedMin = session?.round_started_at ? (now - new Date(session.round_started_at).getTime()) / 60000 : 0
+  const elapsedMin = startMs ? (now - startMs) / 60000 : 0
   const timeUp = running && remaining !== null && remaining <= 0
+  const roundPct = running && startMs ? Math.min(100, Math.max(0, (elapsedMin / minutes) * 100)) : status === 'ended' ? 100 : 0
 
   // หมดเวลารอบ 1–2 → เปลี่ยนรอบอัตโนมัติ (ลองซ้ำทุก 3 วินาทีจนกว่าจะเปลี่ยนสำเร็จ)
   useEffect(() => {
@@ -172,7 +188,7 @@ function DashView({ d, reload }) {
   }, [timeUp, round, session, now, reload])
 
   async function run(fn) {
-    setBusy(true); setMsg(''); setAsk(null)
+    setBusy(true); setMsg(''); setAsk(false)
     const { error } = await fn()
     setBusy(false)
     if (error) setMsg(errMsg(error))
@@ -182,21 +198,43 @@ function DashView({ d, reload }) {
   const nextRound = () => run(() => supabase.rpc('teacher_next_round', { p_session_id: session.id }))
   const endSession = () => run(() => supabase.rpc('teacher_end_session', { p_session_id: session.id }))
 
-  // แจ้งเตือน: นักเรียนที่ยังไม่เช็คอินสถานีของรอบนี้ หลังเริ่มรอบไปแล้ว ALERT_AFTER_MIN นาที
-  const late = running && elapsedMin >= ALERT_AFTER_MIN
-    ? active.filter((s) => !byKey[`${s.id}-${expectedStation(s.group_no, round)}`])
-    : []
+  const here = (s) => byKey[`${s.id}-${expectedStation(s.group_no, round)}`]
+  const alertOn = running && elapsedMin >= ALERT_AFTER_MIN
+  const late = alertOn ? active.filter((s) => !here(s)) : []
+  const lateIds = new Set(late.map((s) => s.id))
 
   const passedCount = (s) => [1, 2, 3].filter((i) => byKey[`${s.id}-${i}`]?.status === 'passed').length
   const totalPassed = active.reduce((n, s) => n + passedCount(s), 0)
+  const checkedNow = round ? active.filter((s) => here(s)).length : 0
 
-  // สถิติ Exit Ticket
+  // Exit Ticket
   const et = checkins.filter((c) => c.station_id === 3 && c.max_score)
   const avg = et.length ? et.reduce((n, c) => n + c.score, 0) / et.length : null
   const perQ = questions.map((q) => {
     const a = answers.filter((x) => x.question_id === q.id)
-    return { q, n: a.length, correct: a.filter((x) => x.is_correct).length }
+    return { q, pct: a.length ? Math.round((a.filter((x) => x.is_correct).length / a.length) * 100) : 0 }
   })
+
+  // เวลาที่ใช้ต่อสถานี (ไม่นับที่ครูอนุมัติแทน)
+  const durations = checkins
+    .filter((c) => c.status === 'passed' && c.completed_at && !c.approved_by_teacher)
+    .map((c) => ({ c, ms: new Date(c.completed_at) - new Date(c.checked_in_at) }))
+    .filter((x) => x.ms > 0)
+  const avgMs = durations.length ? durations.reduce((n, x) => n + x.ms, 0) / durations.length : null
+  const fastest = durations.reduce((m, x) => (!m || x.ms < m.ms ? x : m), null)
+  const pending = checkins.filter((c) => c.status === 'in_progress').length
+
+  // เหตุการณ์ล่าสุด
+  const feed = checkins
+    .map((c) => ({ c, at: c.completed_at || c.checked_in_at }))
+    .sort((a, b) => new Date(b.at) - new Date(a.at))
+    .slice(0, 3)
+    .map(({ c, at }) => ({
+      key: c.id, t: fmtTime(at), color: BEE[c.station_id].color,
+      text: c.status === 'passed'
+        ? `${nameOf[c.student_id] || '?'} ผ่าน S${c.station_id}${c.evidence ? ` · ${c.evidence}` : ''}`
+        : `${nameOf[c.student_id] || '?'} เช็คอิน S${c.station_id}`,
+    }))
 
   function exportCsv() {
     const head = ['เลขที่', 'ชื่อ', 'กลุ่ม']
@@ -221,143 +259,223 @@ function DashView({ d, reload }) {
     URL.revokeObjectURL(a.href)
   }
 
+  // ข้อความส่วนหัวตามสถานะคาบ
+  const hero = status === 'none' ? ['ยังไม่มีคาบเรียน', 'กดเริ่มคาบใหม่เมื่อพร้อม']
+    : status === 'ended' ? ['จบคาบแล้ว', 'ดาวน์โหลด CSV เก็บผลไว้ได้']
+    : round === 0 ? ['พร้อมเริ่มรอบที่ 1', 'ให้นักเรียนสแกน QR เลือกชื่อรอไว้']
+    : [`รอบที่ ${round} จาก 3`, round < 3 ? 'ทุกกลุ่มอยู่สถานีของรอบนี้' : 'รอบสุดท้ายแล้ว']
+  const timerText = running ? fmtClock(remaining) : `${String(minutes).padStart(2, '0')}:00`
+  const lead = running
+    ? (round < 3 ? `หมดเวลาแล้วระบบเริ่มรอบที่ ${round + 1} ให้ทันที พร้อมรหัสสถานีชุดใหม่ ไม่ต้องกดอะไร` : 'หมดเวลาแล้วตัวจับเวลาจะหยุดที่ 00:00 นักเรียนยังส่งหลักฐานได้จนกว่าจะกดจบคาบ')
+    : status === 'waiting' ? `กดเริ่มรอบที่ 1 แล้วรอบต่อไปจะเปลี่ยนเองทุก ${minutes} นาที` : `คาบละ 3 รอบ รอบละ ${minutes} นาที`
+
   return (
     <>
-      {/* แถบควบคุมคาบ */}
-      <section className="control">
-        <div>
-          <small className="muted">{session ? session.title : 'ยังไม่มีคาบเรียน'}</small>
-          <div className="round-line">
-            {session?.status === 'ended' ? <b>จบคาบแล้ว</b>
-              : round === 0 ? <b>รอเริ่มรอบที่ 1</b>
-              : <b>รอบที่ {round}/3</b>}
-            {running && <span className={'clock' + (timeUp ? ' over' : '')}>{fmtClock(remaining)}</span>}
+      <section className="b-hero">
+        <Honeycomb className="b-comb" />
+        <div className="b-hero-left">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <RoundMarks round={round} pct={roundPct} />
+            <span className="lbl">{session ? session.title : 'Station Rotation'}</span>
           </div>
-          {timeUp && (round < 3
-            ? <small className="muted">กำลังเปลี่ยนเป็นรอบที่ {round + 1}...</small>
-            : <small className="over">ครบ 3 รอบแล้ว กด "จบคาบ" เมื่อพร้อม</small>)}
-          {running && round < 3 && !timeUp && <small className="muted">หมดเวลาแล้วจะเริ่มรอบที่ {round + 1} อัตโนมัติ</small>}
-        </div>
-        <div className="actions">
-          {(!session || session.status === 'ended') && <button className="btn primary" disabled={busy} onClick={newSession}>เริ่มคาบใหม่</button>}
-          {session && session.status !== 'ended' && round < 3 && (
-            <button className="btn primary" disabled={busy} onClick={nextRound}>{round === 0 ? 'เริ่มรอบที่ 1' : `เริ่มรอบที่ ${round + 1}`}</button>
-          )}
-          {session && session.status !== 'ended' && (
-            ask === 'end'
-              ? <><span className="muted">ยืนยันจบคาบ?</span><button className="btn danger" onClick={endSession}>จบคาบ</button><button className="btn" onClick={() => setAsk(null)}>ยกเลิก</button></>
-              : <button className="btn" disabled={busy} onClick={() => setAsk('end')}>จบคาบ</button>
-          )}
-          {session && session.status === 'ended' && null}
-          <button className="btn" onClick={exportCsv} disabled={!session}>ดาวน์โหลด CSV</button>
-        </div>
-        {msg && <div className="alert">{msg}</div>}
-      </section>
-
-      {/* สถานี + รหัสรอบนี้ */}
-      <section className="st-cards">
-        {stations.map((st) => {
-          const code = codes.find((c) => c.round === round && c.station_id === st.id)?.code
-          const groupHere = [1, 2, 3].find((g) => expectedStation(g, round) === st.id)
-          const inRound = checkins.filter((c) => c.station_id === st.id && c.round === round)
-          return (
-            <div key={st.id} className="st-card" style={{ '--c': THEME[st.id].color, '--soft': THEME[st.id].soft }}>
-              <div className="st-card-top">
-                <span className="st-tag">{THEME[st.id].label}</span>
-                <span className="pill">{st.mode}</span>
-              </div>
-              <b className="st-name">{st.name}</b>
-              <div className="code-box">
-                <small>รหัสรอบนี้</small>
-                <span>{running && code ? code : '----'}</span>
-              </div>
+          <h1 className="b-h1">{hero[0]}<br /><span>{hero[1]}</span></h1>
+          {(running || status === 'waiting') && (
+            <div>
+              <div className={'mono b-timer' + (timeUp ? ' over' : '')} role="timer" aria-live="off">{timerText}</div>
+              <div className="b-track"><i style={{ width: roundPct + '%' }} /></div>
               {running && (
-                <div className="st-meta">
-                  <span>กลุ่ม {groupHere}</span>
-                  <span>เช็คอิน {inRound.length}</span>
-                  <span>ผ่าน {inRound.filter((c) => c.status === 'passed').length}</span>
+                <div className="b-track-lbl lbl">
+                  <span>เริ่ม {clockAt(startMs)}</span>
+                  <span>{round < 3 ? `รอบ ${round + 1} เริ่มเอง ${clockAt(endsAt)}` : `หมดเวลา ${clockAt(endsAt)}`}</span>
                 </div>
               )}
-              <Link className="link small" to={`/display/${st.id}`} target="_blank">เปิดจอแสดงรหัส</Link>
             </div>
-          )
-        })}
+          )}
+          <p className="b-lead">{lead}</p>
+          <div className="b-actions">
+            {(!session || status === 'ended') && <button className="btn primary" disabled={busy} onClick={newSession}>เริ่มคาบใหม่</button>}
+            {session && status !== 'ended' && round < 3 && (
+              <button className="btn primary" disabled={busy} onClick={nextRound}>
+                {round === 0 ? 'เริ่มรอบที่ 1' : `ข้ามไปรอบที่ ${round + 1}`}
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
+              </button>
+            )}
+            {session && status !== 'ended' && (ask
+              ? <><span className="muted">ยืนยันจบคาบ?</span><button className="btn danger" onClick={endSession}>จบคาบ</button><button className="btn" onClick={() => setAsk(false)}>ยกเลิก</button></>
+              : <button className="btn" disabled={busy} onClick={() => setAsk(true)}>จบคาบ</button>)}
+            <button className="btn ghost" onClick={exportCsv} disabled={!session}>ดาวน์โหลด CSV</button>
+          </div>
+          {msg && <div className="alert">{msg}</div>}
+        </div>
+
+        <div className="panel b-map">
+          <div className="b-map-top">
+            <span className="lbl">สถานีตอนนี้ · หมุนตามเข็มนาฬิกา</span>
+            <span className="b-key">
+              <span><Hex color="#6e6553" kind="pass" size={12} />ผ่าน</span>
+              <span><Hex color="#6e6553" kind="prog" size={12} />กำลังทำ</span>
+              <span><Hex kind="late" size={12} />ยังไม่เข้า</span>
+            </span>
+          </div>
+          <div className="b-stations">
+            {stations.map((st) => {
+              const code = codes.find((c) => c.round === round && c.station_id === st.id)?.code
+              const g = round ? [1, 2, 3].find((x) => expectedStation(x, round) === st.id) : null
+              const members = g ? active.filter((s) => s.group_no === g) : []
+              const cs = members.map((s) => byKey[`${s.id}-${st.id}`])
+              return (
+                <div key={st.id} className="b-st" style={stVars(st.id)}>
+                  <div className="b-st-top">
+                    <span className="b-st-tag mono"><StationHex color={BEE[st.id].color} />S{st.id}</span>
+                    <span className="b-st-mode mono">{st.mode}</span>
+                  </div>
+                  <div className="b-st-name">{st.name}</div>
+                  <div className="b-code"><div className="lbl" style={{ fontSize: 11 }}>รหัสรอบนี้</div><b className="mono">{running && code ? code : '----'}</b></div>
+                  <div className="b-st-group">{g ? `กลุ่ม ${g} อยู่ที่นี่` : 'รอเริ่มรอบ'}</div>
+                  <div className="b-dots">
+                    {members.map((s, i) => {
+                      const c = cs[i]
+                      const kind = c?.status === 'passed' ? 'pass' : c ? 'prog' : lateIds.has(s.id) ? 'late' : 'none'
+                      return <Hex key={s.id} color={BEE[st.id].color} kind={kind} title={s.name} />
+                    })}
+                  </div>
+                  {g && <div className="b-st-meta mono">เช็คอิน {cs.filter(Boolean).length}/{members.length} · ผ่าน {cs.filter((c) => c?.status === 'passed').length}</div>}
+                </div>
+              )
+            })}
+          </div>
+          <div className="b-feed">
+            <span className="lbl">ล่าสุด</span>
+            {feed.length === 0 && <div className="b-feed-row"><span className="muted">ยังไม่มีใครเช็คอิน</span></div>}
+            {feed.map((f) => (
+              <div key={f.key} className="b-feed-row"><span className="mono">{f.t}</span><i style={{ background: f.color }} /><span>{f.text}</span></div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="b-kpis" aria-label="สรุป">
+        <div className="b-kpi hi"><div className="lbl">ผ่านแล้วทั้งห้อง</div><b className="mono">{totalPassed}<span>/{active.length * 3}</span></b><small>สถานี</small></div>
+        <div className="b-kpi"><div className="lbl">เช็คอินรอบนี้</div><b className="mono">{checkedNow}<span>/{active.length}</span></b><small>คน</small></div>
+        <div className="b-kpi"><div className="lbl">ยังไม่เช็คอิน</div><b className="mono">{late.length}</b><small>{alertOn ? `คน · เกิน ${ALERT_AFTER_MIN} นาที` : `เตือนหลังเริ่มรอบ ${ALERT_AFTER_MIN} นาที`}</small></div>
+        <div className="b-kpi"><div className="lbl">Exit Ticket เฉลี่ย</div><b className="mono">{avg === null ? '–' : avg.toFixed(1)}<span>/{questions.length}</span></b><small>ส่งแล้ว {et.length} คน</small></div>
+        <div className="b-kpi"><div className="lbl">รอบถัดไป</div><b className="mono">{running && round < 3 ? clockAt(endsAt) : '–'}</b><small>{running && round < 3 ? 'เริ่มอัตโนมัติ' : running ? 'รอบนี้รอบสุดท้าย' : 'ยังไม่เริ่ม'}</small></div>
       </section>
 
       {late.length > 0 && (
-        <section className="alert warn">
-          <b>ยังไม่เช็คอินรอบที่ {round} ({late.length} คน):</b>{' '}
-          {late.map((s) => `${s.name} (กลุ่ม ${s.group_no} → S${expectedStation(s.group_no, round)})`).join(', ')}
+        <div className="b-alert" role="status">
+          <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><polygon points="11,1 21,6.5 21,17.5 11,23 1,17.5 1,6.5" fill="#f7b500" /><path d="M11 7v6M11 16.5v.5" stroke="#1e1a12" strokeWidth="2.4" strokeLinecap="round" /></svg>
+          <b>ยังไม่เช็คอินรอบที่ {round} · {late.length} คน</b>
+          {late.map((s) => <span key={s.id}>{s.name} (กลุ่ม {s.group_no} → S{expectedStation(s.group_no, round)})</span>)}
+          <small>เตือนหลังเริ่มรอบ {ALERT_AFTER_MIN} นาที</small>
+        </div>
+      )}
+
+      {session && round > 0 && (
+        <section className="b-sec">
+          <div className="b-sec-head">
+            <h2 className="b-h2">เส้นทางของแต่ละกลุ่ม<br /><span>3 รอบ 3 สถานี ในแถวเดียว</span></h2>
+            <a className="btn" href="#status-table" onClick={(e) => { e.preventDefault(); document.getElementById('status-table')?.scrollIntoView({ behavior: 'smooth' }) }}>
+              ดูรายคน
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 4l4 4 4-4" /></svg>
+            </a>
+          </div>
+          <div className="panel" style={{ overflowX: 'auto' }}>
+            <div className="b-lanes">
+              <span />
+              {[1, 2, 3].map((r) => (
+                <span key={r} className="lbl" style={r === round && running ? { color: '#1e1a12' } : undefined}>
+                  รอบ {r}{r === round && running ? ' · ตอนนี้' : startMs ? ` · ${clockAt(startMs + (r - round) * minutes * 60000)}` : ''}
+                </span>
+              ))}
+              {[1, 2, 3].map((g) => {
+                const members = active.filter((s) => s.group_no === g)
+                return [
+                  <div key={`n${g}`} className="b-lane-name"><b>กลุ่ม {g}</b><small className="mono">{members.length} คน</small></div>,
+                  ...[1, 2, 3].map((r) => {
+                    const st = expectedStation(g, r)
+                    const passed = members.filter((s) => byKey[`${s.id}-${st}`]?.status === 'passed').length
+                    const state = r < round || (r === round && !running) ? 'done' : r === round ? 'now' : 'next'
+                    const label = state === 'next'
+                      ? (running && startMs ? `เริ่ม ${clockAt(startMs + (r - round) * minutes * 60000)}` : 'ยังไม่ถึง')
+                      : `ผ่าน ${passed}/${members.length}`
+                    return (
+                      <div key={`${g}-${r}`} className={`b-seg ${state}`} style={stVars(st)}>
+                        {state === 'now' && <i className="fill" style={{ width: members.length ? `${(passed / members.length) * 100}%` : 0 }} />}
+                        <div className="b-seg-top"><b className="mono">S{st}</b><span>{label}</span></div>
+                        <div className="b-seg-name">{BEE[st].short}</div>
+                        {state === 'now' && <i className="now-line" style={{ left: `${roundPct}%` }} />}
+                      </div>
+                    )
+                  }),
+                ]
+              })}
+            </div>
+            <div className="b-stats">
+              <div><div className="lbl">ใช้เวลาเฉลี่ยต่อสถานี</div><b className="mono">{avgMs ? fmtDur(avgMs) : '–'}</b></div>
+              <div><div className="lbl">ผ่านเร็วสุด</div><b className="mono">{fastest ? fmtDur(fastest.ms) : '–'} {fastest && <small>{nameOf[fastest.c.student_id]} · S{fastest.c.station_id}</small>}</b></div>
+              <div><div className="lbl">ยังไม่ส่งหลักฐาน</div><b className="mono">{pending} <small>คน</small></b></div>
+            </div>
+          </div>
         </section>
       )}
 
-      <div className="dash-grid">
-        {/* ตารางสถานะ */}
-        <section className="panel">
-          <div className="panel-head">
-            <h2>สถานะรายบุคคล</h2>
-            <div className="legend">
-              <span><i className="dot none" />ยังไม่เริ่ม</span>
-              <span><i className="dot prog" />อยู่ในสถานี</span>
-              <span><i className="dot pass" />ผ่านแล้ว</span>
-            </div>
-          </div>
+      <section className="b-bottom">
+        <div className="panel" id="status-table">
+          <div className="b-panel-head"><h2>สถานะรายคน</h2><span className="lbl">กดช่องเพื่ออนุมัติหรือรีเซ็ต</span></div>
           <div className="scroll">
-            <table className="matrix">
+            <table className="b-matrix">
               <thead>
-                <tr><th>นักเรียน</th>{[1, 2, 3].map((i) => <th key={i} style={{ color: THEME[i].color }}>S{i}</th>)}<th>รวม</th></tr>
+                <tr><th>นักเรียน</th>{[1, 2, 3].map((i) => <th key={i} style={{ color: BEE[i].color }}>S{i}</th>)}<th>รวม</th></tr>
               </thead>
               <tbody>
                 {[1, 2, 3].map((g) => (
                   <GroupRows key={g} g={g} students={active.filter((s) => s.group_no === g)} byKey={byKey} round={round}
-                    onCell={(student, stationId) => setDetail({ student, stationId })} passedCount={passedCount} />
+                    lateIds={lateIds} onCell={(student, stationId) => setDetail({ student, stationId })} passedCount={passedCount} />
                 ))}
               </tbody>
             </table>
           </div>
-        </section>
+        </div>
 
-        <div className="side">
-          {/* ความคืบหน้ากลุ่ม */}
-          <section className="panel">
-            <h2>ความคืบหน้ารายกลุ่ม</h2>
+        <div className="b-side">
+          <div className="panel">
+            <h2 style={{ marginBottom: 16 }}>ความคืบหน้ารายกลุ่ม</h2>
             {[1, 2, 3].map((g) => {
               const list = active.filter((s) => s.group_no === g)
               const done = list.reduce((n, s) => n + passedCount(s), 0)
               const pct = list.length ? Math.round((done / (list.length * 3)) * 100) : 0
               return (
-                <div key={g} className="bar-row">
-                  <span>กลุ่ม {g} <small className="muted">({list.length} คน)</small></span>
-                  <div className="bar"><i style={{ width: pct + '%' }} /></div>
-                  <b>{pct}%</b>
+                <div key={g} className="b-bar-row">
+                  <span>กลุ่ม {g} <small className="mono muted">{list.length} คน</small></span>
+                  <div className="b-bar"><i style={{ width: pct + '%' }} /></div>
+                  <b className="mono" style={{ textAlign: 'right' }}>{pct}%</b>
                 </div>
               )
             })}
-            <p className="muted small">ทั้งห้องผ่านแล้ว {totalPassed}/{active.length * 3} สถานี</p>
-          </section>
+            <p className="muted small" style={{ margin: '4px 0 0' }}>ทั้งห้องผ่านแล้ว {totalPassed} จาก {active.length * 3} สถานี</p>
+          </div>
 
-          {/* Exit Ticket */}
-          <section className="panel">
-            <h2>ผล Exit Ticket</h2>
+          <div className="panel">
+            <h2>Exit Ticket</h2>
             {et.length === 0 ? <p className="muted">ยังไม่มีคนส่ง</p> : (
               <>
-                <div className="kpi"><b>{avg.toFixed(1)}</b><span>/ {questions.length} คะแนนเฉลี่ย · ส่งแล้ว {et.length} คน</span></div>
-                {perQ.map(({ q, n, correct }, i) => {
-                  const pct = n ? Math.round((correct / n) * 100) : 0
-                  return (
-                    <div key={q.id} className="bar-row q-row">
-                      <span title={q.question}>ข้อ {i + 1}</span>
-                      <div className="bar green"><i style={{ width: pct + '%' }} /></div>
-                      <b>{pct}%</b>
-                    </div>
-                  )
-                })}
-                <p className="muted small">% คือสัดส่วนคนที่ตอบถูกในแต่ละข้อ</p>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '4px 0 16px' }}>
+                  <span className="mono b-big">{avg.toFixed(1)}</span>
+                  <span className="muted small">/ {questions.length} คะแนนเฉลี่ย · ส่งแล้ว {et.length} คน</span>
+                </div>
+                {perQ.map(({ q, pct }, i) => (
+                  <div key={q.id} className="b-q">
+                    <div className="b-q-top"><span title={q.question}>ข้อ {i + 1} · {q.question}</span><b className="mono">{pct}%</b></div>
+                    <div className="b-bar green"><i style={{ width: pct + '%' }} /></div>
+                  </div>
+                ))}
+                <p className="muted small" style={{ margin: '4px 0 0' }}>% คือสัดส่วนคนที่ตอบถูกในแต่ละข้อ</p>
               </>
             )}
-          </section>
+          </div>
         </div>
-      </div>
+      </section>
 
       {detail && (
         <Detail detail={detail} session={session} checkin={byKey[`${detail.student.id}-${detail.stationId}`]}
@@ -367,25 +485,25 @@ function DashView({ d, reload }) {
   )
 }
 
-function GroupRows({ g, students, byKey, round, onCell, passedCount }) {
+function GroupRows({ g, students, byKey, round, lateIds, onCell, passedCount }) {
   return (
     <>
-      <tr className="g-row"><td colSpan={5}>กลุ่ม {g}{round > 0 && <span className="muted"> · รอบนี้อยู่ Station {expectedStation(g, round)}</span>}</td></tr>
+      <tr className="g-row"><td colSpan={5}>กลุ่ม {g}{round > 0 && <span className="muted"> · รอบนี้อยู่ S{expectedStation(g, round)} {BEE[expectedStation(g, round)].short}</span>}</td></tr>
       {students.map((s) => (
         <tr key={s.id}>
-          <td className="nm"><span className="num">{s.number}</span>{s.name}</td>
+          <td className="nm"><span className="mono">{s.number}</span>{s.name}</td>
           {[1, 2, 3].map((i) => {
             const c = byKey[`${s.id}-${i}`]
-            const cls = !c ? 'none' : c.status === 'passed' ? 'pass' : 'prog'
+            const isLate = !c && lateIds.has(s.id) && expectedStation(s.group_no, round) === i
+            const cls = c?.status === 'passed' ? 'pass' : c ? 'prog' : isLate ? 'late' : 'none'
+            const text = c?.status === 'passed' ? (c.max_score ? `${c.score}/${c.max_score}` : '✓') : c ? fmtTime(c.checked_in_at) : isLate ? 'ยังไม่เข้า' : ''
             return (
               <td key={i}>
-                <button className={'cell ' + cls} onClick={() => onCell(s, i)} aria-label={`${s.name} Station ${i}`}>
-                  {c?.status === 'passed' ? (c.max_score ? `${c.score}/${c.max_score}` : '✓') : c ? fmtTime(c.checked_in_at) : ''}
-                </button>
+                <button className={'b-cell ' + cls} style={stVars(i)} onClick={() => onCell(s, i)} aria-label={`${s.name} Station ${i}`}>{text}</button>
               </td>
             )
           })}
-          <td className="tot">{passedCount(s)}/3</td>
+          <td className="mono">{passedCount(s)}/3</td>
         </tr>
       ))}
     </>
@@ -424,7 +542,7 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload 
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <button className="x" onClick={onClose} aria-label="ปิด">×</button>
-        <small style={{ color: THEME[stationId].color, fontWeight: 700 }}>{THEME[stationId].label}</small>
+        <small className="mono" style={{ color: BEE[stationId].color, fontWeight: 600 }}>S{stationId} · {BEE[stationId].short}</small>
         <h2>{student.number}. {student.name} <span className="muted">· กลุ่ม {student.group_no}</span></h2>
         {!checkin ? <p className="muted">ยังไม่ได้เช็คอินสถานีนี้</p> : (
           <dl className="dl">
@@ -487,9 +605,9 @@ function StudentsView({ students, reload }) {
   }
 
   return (
-    <div className="dash-grid">
-      <section className="panel">
-        <h2>รายชื่อนักเรียน ({students.length} คน)</h2>
+    <section className="b-bottom">
+      <div className="panel">
+        <div className="b-panel-head"><h2>รายชื่อนักเรียน ({students.length} คน)</h2></div>
         <div className="scroll">
           <table className="roster">
             <thead><tr><th>เลขที่</th><th>ชื่อ</th><th>กลุ่ม</th><th>ใช้งาน</th><th></th></tr></thead>
@@ -498,19 +616,21 @@ function StudentsView({ students, reload }) {
             </tbody>
           </table>
         </div>
-      </section>
-      <section className="panel">
-        <h2>เพิ่มหลายคนพร้อมกัน</h2>
-        <p className="muted small">วางรายชื่อบรรทัดละ 1 คน รูปแบบ <code>เลขที่,ชื่อ,กลุ่ม</code> (คัดลอกจาก Excel ได้)</p>
-        <textarea rows={10} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={'1,ด.ช.สมชาย ใจดี,1\n2,ด.ญ.สมหญิง รักเรียน,1'} />
-        <div className="actions">
-          <button className="btn primary" disabled={busy || !bulk.trim()} onClick={() => importBulk(false)}>เพิ่มต่อท้าย</button>
-          <button className="btn danger" disabled={busy || !bulk.trim()} onClick={() => importBulk(true)}>แทนที่รายชื่อทั้งหมด</button>
+      </div>
+      <div className="b-side">
+        <div className="panel">
+          <h2>เพิ่มหลายคนพร้อมกัน</h2>
+          <p className="muted small">วางรายชื่อบรรทัดละ 1 คน รูปแบบ <code>เลขที่,ชื่อ,กลุ่ม</code> (คัดลอกจาก Excel ได้)</p>
+          <textarea rows={10} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={'1,ด.ช.สมชาย ใจดี,1\n2,ด.ญ.สมหญิง รักเรียน,1'} />
+          <div className="actions">
+            <button className="btn primary" disabled={busy || !bulk.trim()} onClick={() => importBulk(false)}>เพิ่มต่อท้าย</button>
+            <button className="btn danger" disabled={busy || !bulk.trim()} onClick={() => importBulk(true)}>แทนที่รายชื่อทั้งหมด</button>
+          </div>
+          <p className="muted small">"แทนที่ทั้งหมด" จะลบรายชื่อเดิมและผลเช็คอินของรายชื่อเดิมด้วย</p>
+          {msg && <div className="alert info">{msg}</div>}
         </div>
-        <p className="muted small">"แทนที่ทั้งหมด" จะลบรายชื่อเดิมและผลเช็คอินของรายชื่อเดิมด้วย</p>
-        {msg && <div className="alert info">{msg}</div>}
-      </section>
-    </div>
+      </div>
+    </section>
   )
 }
 
@@ -521,10 +641,10 @@ function StudentRow({ s, onSave, onRemove }) {
   const dirty = v.number !== s.number || v.name !== s.name || v.group_no !== s.group_no
   return (
     <tr>
-      <td><input className="sm" type="number" value={v.number} onChange={(e) => setV({ ...v, number: Number(e.target.value) })} /></td>
-      <td><input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></td>
+      <td><input className="sm" type="number" value={v.number} onChange={(e) => setV({ ...v, number: Number(e.target.value) })} aria-label="เลขที่" /></td>
+      <td><input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} aria-label="ชื่อ" /></td>
       <td>
-        <select value={v.group_no} onChange={(e) => setV({ ...v, group_no: Number(e.target.value) })}>
+        <select value={v.group_no} onChange={(e) => setV({ ...v, group_no: Number(e.target.value) })} aria-label="กลุ่ม">
           {[1, 2, 3].map((g) => <option key={g} value={g}>{g}</option>)}
         </select>
       </td>
