@@ -32,7 +32,7 @@ export default function QrPage() {
         <section key={i} className="qr-sheet" style={{ '--c': BEE[i].color, '--soft': BEE[i].soft, '--line-c': BEE[i].line }}>
           <div className="qr-brand"><BeeLogo size={30} /><b className="kanit">Bee Math</b><span>Station Rotation</span></div>
           <h1>{INFO[i].name}</h1>
-          <div className="qr-tag mono"><StationHex color={BEE[i].color} size={24} />S{i}<span>{INFO[i].mode}</span></div>
+          <div className="qr-tag mono"><StationHex color={BEE[i].color} size={24} id={i} />S{i}<span>{INFO[i].mode}</span></div>
           <div className="qr-img">{imgs[i] && <img src={imgs[i]} alt={`QR Code Station ${i}`} />}</div>
           <p>สแกนเพื่อเช็คอิน แล้วกรอกรหัสสถานีของรอบนี้</p>
           <div className="qr-slots" aria-label="ช่องเขียนรหัสรอบนี้">

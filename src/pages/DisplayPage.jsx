@@ -66,7 +66,7 @@ export default function DisplayPage() {
         <span className="dsp-brand kanit"><BeeLogo size={40} />Bee Math</span>
         {running && <span className="dsp-round mono">รอบที่ {s.current_round}/3</span>}
       </div>
-      <div className="dsp-tag mono"><StationHex color={bee.color} size={48} />S{id}<span className="kanit">{bee.short}</span></div>
+      <h1 className="dsp-tag"><StationHex color={bee.color} size={48} id={id} />S{id}<span>{bee.short}</span></h1>
       {running ? (
         <>
           <div className="dsp-group kanit">กลุ่ม {group} อยู่ที่นี่</div>

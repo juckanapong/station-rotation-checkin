@@ -378,7 +378,7 @@ function DashView({ d, reload, toast }) {
               return (
                 <div key={st.id} className="b-st" style={stVars(st.id)}>
                   <div className="b-st-top">
-                    <span className="b-st-tag mono"><StationHex color={BEE[st.id].color} />S{st.id}</span>
+                    <span className="b-st-tag mono"><StationHex color={BEE[st.id].color} id={st.id} />S{st.id}</span>
                     <span className="b-st-mode mono">{st.mode}</span>
                   </div>
                   <div className="b-st-name">{st.name}</div>
@@ -408,7 +408,7 @@ function DashView({ d, reload, toast }) {
 
       {late.length > 0 && (
         <div className="b-alert" role="status">
-          <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><polygon points="11,1 21,6.5 21,17.5 11,23 1,17.5 1,6.5" fill="#f7b500" /><path d="M11 7v6M11 16.5v.5" stroke="#1e1a12" strokeWidth="2.4" strokeLinecap="round" /></svg>
+          <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><polygon points="11,1 21,6.5 21,17.5 11,23 1,17.5 1,6.5" fill="#f5b70a" /><path d="M11 7v6M11 16.5v.5" stroke="#2a2112" strokeWidth="2.4" strokeLinecap="round" /></svg>
           <b>ยังไม่เช็คอินรอบที่ {round} · {late.length} คน</b>
           {late.map((s) => <span key={s.id}>{s.name} (กลุ่ม {s.group_no} → S{expectedStation(s.group_no, round)})</span>)}
           <small>เตือนหลังเริ่มรอบ {ALERT_AFTER_MIN} นาที</small>

@@ -6,19 +6,54 @@ import { BEE, expectedStation, checkinUrl } from './config'
 export function BeeLogo({ size = 34 }) {
   return (
     <svg width={size} height={size * 38 / 34} viewBox="0 0 34 38" aria-hidden="true">
-      <polygon points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" />
-      <ellipse cx="17" cy="21" rx="7" ry="8.5" fill="#1e1a12" />
-      <path d="M10.5 18h13M10 23h14" stroke="#f7b500" strokeWidth="2.4" />
+      <polygon points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f5b70a" />
+      <ellipse cx="17" cy="21" rx="7" ry="8.5" fill="#2a2112" />
+      <path d="M10.5 18h13M10 23h14" stroke="#f5b70a" strokeWidth="2.4" />
       <ellipse cx="11" cy="11.5" rx="5" ry="3.4" fill="#fff" opacity=".9" />
       <ellipse cx="23" cy="11.5" rx="5" ry="3.4" fill="#fff" opacity=".9" />
     </svg>
   )
 }
 
+// ผึ้งประจำห้อง บอกสถานะแทนข้อความยาว: wait = รอครู · happy = ผ่าน/รวงเต็ม · confused = ยังไม่ถูก ลองใหม่
+const MOODS = {
+  wait: { eyes: 'M46 62h4M70 62h4', mouth: 'M52 76h16' },
+  happy: { eyes: 'M41 64q6-7 12 0M67 64q6-7 12 0', mouth: 'M48 73q12 12 24 0' },
+  confused: { eyes: 'M46 58v6M74 60v4', mouth: 'M50 77q5-5 10 0q5 5 10 0' },
+}
+export function Bee({ mood = 'wait', size = 96, className = '' }) {
+  const m = MOODS[mood] || MOODS.wait
+  return (
+    <svg className={'bee-mascot ' + mood + ' ' + className} width={size} height={size} viewBox="0 0 120 120" aria-hidden="true">
+      <g className="bee-wings">
+        <ellipse cx="40" cy="32" rx="20" ry="14" fill="#fff" stroke="#2a2112" strokeWidth="4" />
+        <ellipse cx="80" cy="32" rx="20" ry="14" fill="#fff" stroke="#2a2112" strokeWidth="4" />
+      </g>
+      <ellipse cx="60" cy="70" rx="36" ry="34" fill="#f5b70a" stroke="#2a2112" strokeWidth="4" />
+      <path d="M31 86h58M37 97h46" stroke="#2a2112" strokeWidth="7" />
+      <path d={m.eyes} fill="none" stroke="#2a2112" strokeWidth="5" strokeLinecap="round" />
+      <path d={m.mouth} fill="none" stroke="#2a2112" strokeWidth="4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+// ไอคอนสถานี (เส้น 24×24): S1 ตาชั่ง · S2 จอยเกม · S3 หนังสือ Bee Book
+const ICONS = {
+  scale: 'M12 3v18M5 21h14M4 7h16M7 7l-3 7a3 3 0 0 0 6 0zM17 7l-3 7a3 3 0 0 0 6 0z',
+  game: 'M7 7h10a5 5 0 0 1 0 11H7A5 5 0 0 1 7 7zM7 11v3M5.5 12.5h3M16 12h.01M18 14h.01',
+  book: 'M4 5a2 2 0 0 1 2-2h5v17H6a2 2 0 0 0-2 2zM20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2z',
+}
+export function StationIcon({ id, size = 20, className }) {
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[BEE[id]?.icon]} /></svg>
+  )
+}
+
 // หกเหลี่ยม: kind = 'pass' (ทึบ) | 'prog' (เส้นรอบ) | 'late' (เส้นประดำ) | 'none' (จาง)
 export function Hex({ color, kind = 'pass', size = 16, title }) {
-  const fill = kind === 'pass' ? color : kind === 'none' ? '#f3ead4' : '#fff'
-  const stroke = kind === 'late' ? '#1e1a12' : kind === 'none' ? '#e3d8bd' : color
+  const fill = kind === 'pass' ? color : kind === 'none' ? '#f3e6bf' : '#fff'
+  const stroke = kind === 'late' ? '#2a2112' : kind === 'none' ? '#e8d7a6' : color
   return (
     <svg width={size} height={size * 18 / 16} viewBox="0 0 16 18" role={title ? 'img' : undefined}
       aria-label={title} aria-hidden={title ? undefined : 'true'}>
@@ -28,10 +63,16 @@ export function Hex({ color, kind = 'pass', size = 16, title }) {
   )
 }
 
-export function StationHex({ color, size = 26 }) {
+// หกเหลี่ยมประจำสถานี · ใส่ id เพื่อวาดไอคอนของสถานีไว้ข้างใน (สีขาวบนสีสถานี หรือสีสถานีเมื่อ color เป็นสีขาว)
+export function StationHex({ color, size = 26, id }) {
+  const light = /^#fff(fff)?$/i.test(color)
   return (
     <svg width={size} height={size * 30 / 26} viewBox="0 0 26 30" aria-hidden="true">
       <polygon points="13,1 25,8 25,22 13,29 1,22 1,8" fill={color} />
+      {id && size >= 18 && (
+        <path d={ICONS[BEE[id]?.icon]} transform="translate(5.8 7.8) scale(.6)" fill="none"
+          stroke={light ? BEE[id].color : '#fff'} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      )}
     </svg>
   )
 }
@@ -56,7 +97,7 @@ export function Check({ size = 14, className }) {
   )
 }
 
-// ตัวเลขนาฬิกา: Kanit ไม่มีตัวเลขกว้างเท่ากัน จึงจัดให้แต่ละหลักกว้างเท่ากันเอง ตัวจับเวลาจะไม่ขยับไปมา
+// ตัวเลขนาฬิกา: Mitr ไม่มีตัวเลขกว้างเท่ากัน จึงจัดให้แต่ละหลักกว้างเท่ากันเอง ตัวจับเวลาจะไม่ขยับไปมา
 export function Digits({ text }) {
   return (
     <span className="digits">
@@ -139,7 +180,7 @@ export function CodeQr({ stationId, code, className = '' }) {
   useEffect(() => {
     if (!code) { setSrc(null); return }
     let live = true
-    QRCode.toDataURL(checkinUrl(stationId, code), { width: 640, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#1e1a12', light: '#ffffff' } })
+    QRCode.toDataURL(checkinUrl(stationId, code), { width: 640, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#2a2112', light: '#ffffff' } })
       .then((u) => { if (live) setSrc(u) })
     return () => { live = false }
   }, [stationId, code])

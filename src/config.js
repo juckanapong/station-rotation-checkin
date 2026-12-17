@@ -1,16 +1,16 @@
 // สีและไอคอนของแต่ละสถานี (ตรงกับแผนภาพ Station Rotation)
 export const THEME = {
-  1: { color: '#2f6fdb', soft: '#e3edfc', label: 'Station 1' },
-  2: { color: '#d0433f', soft: '#fce6e6', label: 'Station 2' },
-  3: { color: '#3b8f3f', soft: '#e2f2e4', label: 'Station 3' },
+  1: { color: '#2f5bb7', soft: '#e9effb', label: 'Station 1' },
+  2: { color: '#c22f45', soft: '#fcecee', label: 'Station 2' },
+  3: { color: '#3a7535', soft: '#eaf3e6', label: 'Station 3' },
 }
 
 // สีสถานีสำหรับหน้าครูและจอห้องเรียน (ธีม Bee Math)
-// แดงและเขียวเข้มกว่า THEME เล็กน้อย เพื่อให้ตัวอักษรสีขาวบนสีนี้อ่านชัด
+// สีสถานีปรับให้เข้ากับโทนน้ำผึ้ง (น้ำเงินคราม แดงทับทิม เขียวใบไม้) ตัวอักษรขาวบนสีนี้ผ่าน 4.5:1 · แต่ละสถานีมีไอคอนของตัวเอง ไม่พึ่งสีอย่างเดียว
 export const BEE = {
-  1: { color: '#2f6fdb', soft: '#eaf1fd', line: '#c9dbf8', short: 'ชั่ง (มันส์) เถอะ' },
-  2: { color: '#c73d39', soft: '#fcebea', line: '#f4cfcd', short: 'Bee Math Game' },
-  3: { color: '#2f7f35', soft: '#e8f4e9', line: '#c6e3c9', short: 'สมการนี้มีรัก' },
+  1: { color: '#2f5bb7', soft: '#e9effb', line: '#c9d6f2', short: 'ชั่ง (มันส์) เถอะ', icon: 'scale' },
+  2: { color: '#c22f45', soft: '#fcecee', line: '#f3c9cf', short: 'Bee Math Game', icon: 'game' },
+  3: { color: '#3a7535', soft: '#eaf3e6', line: '#c8e0c2', short: 'สมการนี้มีรัก', icon: 'book' },
 }
 
 // กลุ่ม g ในรอบ r ต้องอยู่สถานีไหน (ตรงกับฟังก์ชัน expected_station ใน SQL)

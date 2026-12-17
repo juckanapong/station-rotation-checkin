@@ -4,7 +4,7 @@ import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { useLocal, useNow } from '../hooks'
-import { BeeLogo, StationHex, Check, Digits, Skeleton, Hive, hiveCount } from '../bee.jsx'
+import { BeeLogo, Bee, StationHex, Check, Digits, Skeleton, Hive, hiveCount } from '../bee.jsx'
 
 const POLL_MS = 5000
 
@@ -81,7 +81,7 @@ export default function StationPage() {
           </div>
           <h1>{station?.name || '…'}</h1>
           <div className="bs-tag">
-            <StationHex color={bee.color} size={22} />
+            <StationHex color={bee.color} size={24} id={stationId} />
             <b className="mono">S{stationId}</b>
             {station && <span className="mono">{station.mode}</span>}
           </div>
@@ -186,7 +186,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
       <>
         {header}
         <section className="card center done">
-          <div className="big-icon"><BeeLogo size={64} /></div>
+          <div className="big-icon"><Bee mood={passedAll.length === 3 ? 'happy' : 'wait'} size={104} /></div>
           <h2>จบกิจกรรมแล้ว</h2>
           <p>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี</p>
           {ctx.group?.length ? <GroupHive members={ctx.group} student={student} /> : <ProgressDots passedAll={passedAll} />}
@@ -201,7 +201,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
       <>
         {header}
         <section className="card center">
-          <div className="big-icon"><BeeLogo size={64} /></div>
+          <div className="big-icon"><Bee mood="wait" size={104} /></div>
           <h2>รอครูเริ่มรอบกิจกรรม</h2>
           <p className="muted">หน้านี้จะอัปเดตเองเมื่อครูกดเริ่มรอบ</p>
         </section>
@@ -240,7 +240,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
       )}
       {early ? (
         <section className="card center">
-          <div className="big-icon"><StationHex color={BEE[stationId].color} size={56} /></div>
+          <div className="big-icon"><StationHex color={BEE[stationId].color} size={56} id={stationId} /></div>
           <h2>สถานีนี้เป็นของรอบที่ {session.current_round + 1}</h2>
           <p>ผ่าน Station {exp} ของรอบนี้แล้ว รอให้หมดเวลารอบที่ {session.current_round} ก่อน</p>
           <p className="muted">หน้านี้จะเปลี่ยนเป็นช่องกรอกรหัสเองเมื่อเริ่มรอบใหม่</p>
@@ -655,6 +655,7 @@ function BarExitTicket({ qs, station, mine, student, local, onDone }) {
 
         {last && (
           <div className="exit-retry" role="status">
+            <Bee mood="confused" size={64} className="exit-bee" />
             <b>ได้ {last.score}/{last.max_score} ยังไม่ผ่าน{last.attempts > 1 ? ` (ส่งครั้งที่ ${last.attempts})` : ''}</b>
             <span>แก้ข้อที่มีป้ายสีแดง แล้วส่งใหม่ได้เลย</span>
             <ul>
@@ -796,7 +797,7 @@ function MoveBar({ to, title, note }) {
         {note && <span>{note}</span>}
       </div>
       <Link to={`/station/${to}`} className="bs-go">
-        <StationHex color="#fff" size={20} />ไป Station {to}
+        <StationHex color="#fff" size={22} id={to} />ไป Station {to}
       </Link>
     </div>
   )
@@ -805,7 +806,7 @@ function MoveBar({ to, title, note }) {
 function NextButton({ to }) {
   return (
     <Link to={`/station/${to}`} className="bs-go block" style={{ '--to': BEE[to].color }}>
-      <StationHex color="#fff" size={22} />ไป Station {to}
+      <StationHex color="#fff" size={24} id={to} />ไป Station {to}
     </Link>
   )
 }
@@ -822,7 +823,7 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
     <>
       {moveNow && <MoveBar to={moveNow} title="ถึงเวลาย้ายแล้ว!" note={`รอบที่ ${r} กลุ่ม ${g} ไปที่ Station ${moveNow}`} />}
       <section className="card center done">
-        <div className="check"><svg width="88" height="98" viewBox="0 0 34 38" aria-hidden="true"><polygon className="hex-pop" points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" /><path className="tick-draw" d="M10 19.5l5 5 9-10" fill="none" stroke="#1e1a12" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+        <div className="check"><Bee mood="happy" size={112} className="bee-pop" /></div>
         <h2>ผ่าน Station {stationId} แล้ว</h2>
         {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
         {group?.length ? (

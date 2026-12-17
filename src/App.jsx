@@ -17,7 +17,7 @@ function Home() {
         <div className="b-brand"><BeeLogo size={44} /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
         <section className="h-hero">
           <div>
-            <h1 className="h-title">สมการเชิงเส้น<span className="nowrap">ตัวแปรเดียว</span></h1>
+            <h1 className="h-title"><span className="nowrap">สมการเชิงเส้น</span><span className="nowrap">ตัวแปรเดียว</span></h1>
             <p className="h-lead">3 สถานี สถานีละ 15 นาที ทุกกลุ่มหมุนจนครบ นักเรียนเลือกสถานีที่กลุ่มตัวเองอยู่ แล้วกรอกรหัส 4 หลักที่สถานี</p>
           </div>
           <RotationMap />
@@ -27,7 +27,7 @@ function Home() {
         <div className="h-stations">
           {[1, 2, 3].map((i) => (
             <Link key={i} to={`/station/${i}`} className="h-st" style={{ '--c': BEE[i].color, '--soft': BEE[i].soft, '--line-c': BEE[i].line }}>
-              <span className="h-st-top"><StationHex color={BEE[i].color} size={30} /><b className="mono">S{i}</b><span className="mono">{MODE[i]}</span></span>
+              <span className="h-st-top"><StationHex color={BEE[i].color} size={30} id={i} /><b className="mono">S{i}</b><span className="mono">{MODE[i]}</span></span>
               <span className="h-st-name">{BEE[i].short}</span>
               <span className="h-st-go">เช็คอิน
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 7h10M8 3l4 4-4 4" /></svg>

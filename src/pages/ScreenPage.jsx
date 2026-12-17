@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
-import { BeeLogo, StationHex, RoundMarks, Digits, CodeQr, Hive, hiveCount } from '../bee.jsx'
+import { BeeLogo, Bee, StationHex, RoundMarks, Digits, CodeQr, Hive, hiveCount } from '../bee.jsx'
 
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
@@ -133,7 +133,7 @@ export default function ScreenPage() {
     return (
       <div className="screen">
         <div className="sc-wait">
-          <BeeLogo size={96} />
+          <Bee mood={ended ? 'happy' : 'wait'} size={ended ? 96 : 150} className="sc-wait-bee" />
           <h1 className="kanit">{ended ? 'จบคาบแล้ว รวงของแต่ละกลุ่ม' : title}</h1>
           {ended ? (
             <div className="sc-end-hives">
@@ -200,7 +200,7 @@ export default function ScreenPage() {
           return (
             <div key={st} className="sc-st" style={{ '--c': BEE[st].color, '--soft': BEE[st].soft, '--line-c': BEE[st].line }}>
               <div className="sc-st-top">
-                <span className="sc-st-tag mono"><StationHex color={BEE[st].color} size={34} />S{st}</span>
+                <span className="sc-st-tag mono"><StationHex color={BEE[st].color} size={34} id={st} />S{st}</span>
                 <span className="sc-st-group kanit">กลุ่ม {g}</span>
               </div>
               <div className="sc-codeqr">
@@ -229,7 +229,7 @@ export default function ScreenPage() {
 
       {party && (
         <div className="sc-party" key={party.id} role="status">
-          <BeeLogo size={120} />
+          <Bee mood="happy" size={170} className="bee-pop" />
           <b className="kanit">กลุ่ม {party.g} เต็มรวงแล้ว!</b>
           <span>ทุกคนในกลุ่มผ่านครบทั้ง 3 สถานี</span>
         </div>
