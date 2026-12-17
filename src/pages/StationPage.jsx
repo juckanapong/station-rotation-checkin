@@ -187,7 +187,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
       <>
         {header}
         <section className="card center done">
-          <div className="big-icon"><Bee mood={passedAll.length === 3 ? 'happy' : 'wait'} size={104} /></div>
+          <div className="big-icon"><Bee mood={passedAll.length === 3 ? 'happy' : 'wait'} size={104} outfit={passedAll.length === 3 ? 'cap' : undefined} /></div>
           <h2>จบกิจกรรมแล้ว</h2>
           <p>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี</p>
           {ctx.group?.length ? <GroupHive members={ctx.group} student={student} /> : <ProgressDots passedAll={passedAll} />}
@@ -940,7 +940,7 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
     <>
       {moveNow && <MoveBar to={moveNow} title="ถึงเวลาย้ายแล้ว!" note={`รอบที่ ${r} กลุ่ม ${g} ไปที่ Station ${moveNow}`} />}
       <section className="card center done">
-        <div className="check"><Bee mood="happy" size={112} className="bee-pop" /></div>
+        <div className="check"><Bee mood="happy" size={112} className="bee-pop" outfit={allDone ? 'cap' : undefined} /></div>
         <h2>ผ่าน Station {stationId} แล้ว</h2>
         {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
         {group?.length ? (

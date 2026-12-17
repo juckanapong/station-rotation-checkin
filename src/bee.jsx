@@ -1,39 +1,134 @@
 // กราฟิกธีม Bee Math ที่ใช้ร่วมกันระหว่างหน้าครูและจอห้องเรียน
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useId } from 'react'
 import QRCode from 'qrcode'
 import { BEE, expectedStation, checkinUrl } from './config'
 
+// โลโก้: น้องผึ้งตัวเดียวกับในเกม Bee Math อยู่ในหกเหลี่ยมน้ำผึ้ง ปีกกระพือเบา ๆ
 export function BeeLogo({ size = 34 }) {
   return (
-    <svg width={size} height={size * 38 / 34} viewBox="0 0 34 38" aria-hidden="true">
+    <svg className="bee-logo" width={size} height={size * 38 / 34} viewBox="0 0 34 38" aria-hidden="true">
       <polygon points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f5b70a" />
-      <ellipse cx="17" cy="21" rx="7" ry="8.5" fill="#2a2112" />
-      <path d="M10.5 18h13M10 23h14" stroke="#f5b70a" strokeWidth="2.4" />
-      <ellipse cx="11" cy="11.5" rx="5" ry="3.4" fill="#fff" opacity=".9" />
-      <ellipse cx="23" cy="11.5" rx="5" ry="3.4" fill="#fff" opacity=".9" />
+      <g transform="translate(5.5 7.5) scale(.19)">
+        <g className="bee-wings">
+          <ellipse cx="42" cy="34" rx="16" ry="22" transform="rotate(-30 42 34)" fill="#DDF1FF" stroke="#2A1F14" strokeWidth="7" />
+          <ellipse cx="78" cy="34" rx="16" ry="22" transform="rotate(30 78 34)" fill="#DDF1FF" stroke="#2A1F14" strokeWidth="7" />
+        </g>
+        <ellipse cx="60" cy="72" rx="36" ry="32" fill="#FFC21A" stroke="#2A1F14" strokeWidth="7" />
+        <circle cx="48" cy="66" r="6" fill="#2A1F14" /><circle cx="72" cy="66" r="6" fill="#2A1F14" />
+        <path d="M50 82 Q60 90 70 82" stroke="#2A1F14" strokeWidth="6" fill="none" strokeLinecap="round" />
+      </g>
     </svg>
   )
 }
 
-// ผึ้งประจำห้อง บอกสถานะแทนข้อความยาว: wait = รอครู · happy = ผ่าน/รวงเต็ม · confused = ยังไม่ถูก ลองใหม่
-const MOODS = {
-  wait: { eyes: 'M46 62h4M70 62h4', mouth: 'M52 76h16' },
-  happy: { eyes: 'M41 64q6-7 12 0M67 64q6-7 12 0', mouth: 'M48 73q12 12 24 0' },
-  confused: { eyes: 'M46 58v6M74 60v4', mouth: 'M50 77q5-5 10 0q5 5 10 0' },
+// น้องผึ้ง (หน้าตาเดียวกับในเกม Bee Math js/app.js bee()) บอกสถานะแทนข้อความยาว
+//   wait = รอครู (ลอยไปมา) · happy = ผ่าน/รวงเต็ม (ชูแขน กระโดด มีน้ำผึ้งเด้ง) · confused = ยังไม่ถูก (ส่ายหัว คอตก) · wow = ตื่นเต้น
+// ลูกเล่น: กระพริบตา ตามองตามนิ้ว/เมาส์ แตะแล้วหมุนตัว มีหัวใจลอย และพูดประโยคสั้น ๆ · outfit: cap (หมวกรับปริญญา) | bow | flower
+// ลดการเคลื่อนไหว (prefers-reduced-motion) แล้วหยุดทุกอย่าง
+const SAY = {
+  wait: ['รอแป๊บนะ ครูกำลังจะเริ่ม', 'บินรอเพื่อน ๆ อยู่', 'พร้อมลุยสมการยัง?'],
+  happy: ['เก่งมาก!', 'เยี่ยมไปเลย!', 'หวานเหมือนน้ำผึ้ง!', 'สุดยอด!'],
+  confused: ['ไม่เป็นไร ลองอีกที', 'ค่อย ๆ คิดนะ', 'ผิดได้ เรียนรู้ได้'],
+  wow: ['ว้าว!', 'ไปกันเลย!'],
 }
-export function Bee({ mood = 'wait', size = 96, className = '' }) {
-  const m = MOODS[mood] || MOODS.wait
-  return (
-    <svg className={'bee-mascot ' + mood + ' ' + className} width={size} height={size} viewBox="0 0 120 120" aria-hidden="true">
-      <g className="bee-wings">
-        <ellipse cx="40" cy="32" rx="20" ry="14" fill="#fff" stroke="#2a2112" strokeWidth="4" />
-        <ellipse cx="80" cy="32" rx="20" ry="14" fill="#fff" stroke="#2a2112" strokeWidth="4" />
+const OUTFITS = {
+  cap: <><path d="M28 36 L60 22 L92 36 L60 50 Z" fill="#2A1F14" /><path d="M44 43 v9 q16 8 32 0 v-9" fill="#2A1F14" /><path d="M88 38 v14" stroke="#FFC21A" strokeWidth="3" strokeLinecap="round" /><circle cx="88" cy="54" r="3.5" fill="#FFC21A" /></>,
+  bow: <><path d="M70 40 L82 47 L70 54 Z M94 40 L82 47 L94 54 Z" fill="#F0484E" stroke="#2A1F14" strokeWidth="2.5" strokeLinejoin="round" /><circle cx="82" cy="47" r="4" fill="#F0484E" stroke="#2A1F14" strokeWidth="2.5" /></>,
+  flower: <g stroke="#2A1F14" strokeWidth="2"><circle cx="84" cy="36" r="6" fill="#FF8FA3" /><circle cx="94" cy="42" r="6" fill="#FF8FA3" /><circle cx="90" cy="53" r="6" fill="#FF8FA3" /><circle cx="78" cy="53" r="6" fill="#FF8FA3" /><circle cx="74" cy="42" r="6" fill="#FF8FA3" /><circle cx="84" cy="45" r="5" fill="#FFC21A" /></g>,
+}
+const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const pick = (a) => a[Math.floor(Math.random() * a.length)]
+
+export function Bee({ mood = 'wait', size = 96, className = '', outfit, quiet = false }) {
+  const uid = useId().replace(/:/g, '')
+  const ref = useRef(null)
+  const [look, setLook] = useState({ x: 0, y: 0 })
+  const [tap, setTap] = useState(0)
+  const [line, setLine] = useState('')
+  const cheer = mood === 'happy'
+
+  // ตามองตามนิ้ว/เมาส์ (เฉพาะตัวใหญ่ และไม่ได้ลดการเคลื่อนไหว)
+  useEffect(() => {
+    if (size < 56 || reduceMotion()) return
+    let raf = 0
+    const onMove = (e) => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const r = ref.current?.getBoundingClientRect()
+        if (!r) return
+        const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height * 0.55)
+        const d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260)
+        setLook({ x: (dx / d) * 2.4 * k, y: (dy / d) * 2.2 * k })
+      })
+    }
+    window.addEventListener('pointermove', onMove, { passive: true })
+    return () => { window.removeEventListener('pointermove', onMove); cancelAnimationFrame(raf) }
+  }, [size])
+
+  useEffect(() => {
+    if (!line) return
+    const t = setTimeout(() => setLine(''), 2200)
+    return () => clearTimeout(t)
+  }, [line, tap])
+
+  const poke = () => {
+    setTap((n) => n + 1)
+    if (!quiet) setLine(pick(SAY[mood] || SAY.wait))
+  }
+  const wa = cheer ? 45 : 30, wx = cheer ? 36 : 40, wy = cheer ? 30 : 32
+  const dy = mood === 'confused' ? 1 : 0
+  const eye = (cx) => (
+    <>
+      <ellipse cx={cx} cy="64" rx="7" ry="8" fill="#fff" stroke="#2A1F14" strokeWidth="2.5" />
+      <g className="bee-pupil" style={{ transform: `translate(${look.x}px, ${look.y}px)` }}>
+        <circle cx={cx + 1.5} cy={65.5 + dy} r="3.6" fill="#2A1F14" />
+        <circle cx={cx + 3} cy={63.5 + dy} r="1.2" fill="#fff" />
       </g>
-      <ellipse cx="60" cy="70" rx="36" ry="34" fill="#f5b70a" stroke="#2a2112" strokeWidth="4" />
-      <path d="M31 86h58M37 97h46" stroke="#2a2112" strokeWidth="7" />
-      <path d={m.eyes} fill="none" stroke="#2a2112" strokeWidth="5" strokeLinecap="round" />
-      <path d={m.mouth} fill="none" stroke="#2a2112" strokeWidth="4" strokeLinecap="round" />
-    </svg>
+    </>
+  )
+  const mouth = {
+    happy: <><path d="M49 72 Q60 88 71 72 Z" fill="#2A1F14" /><path d="M54 80 Q60 84 66 80" stroke="#FF8FA3" strokeWidth="3" fill="none" strokeLinecap="round" /></>,
+    confused: <path d="M52 82 Q60 76 68 82" stroke="#2A1F14" strokeWidth="3.5" fill="none" strokeLinecap="round" />,
+    wow: <ellipse cx="60" cy="80" rx="4.5" ry="5.5" fill="#2A1F14" />,
+    wait: <path d="M52 77 Q60 85 68 77" stroke="#2A1F14" strokeWidth="3.5" fill="none" strokeLinecap="round" />,
+  }[mood] || null
+
+  return (
+    <span ref={ref} className={'bee-wrap ' + className} style={{ width: size, height: size, '--bs': `${size}px` }}
+      role="button" tabIndex={0} aria-label="น้องผึ้ง แตะเพื่อทักทาย"
+      onClick={poke} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); poke() } }}>
+      {cheer && <span className="bee-sparks" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ '--a': `${i * 60 + 15}deg` }} />)}</span>}
+      <svg key={tap} className={'bee-mascot ' + mood + (tap ? ' poked' : '')} width={size} height={size} viewBox="0 0 120 120" aria-hidden="true">
+        <defs><clipPath id={'bc' + uid}><ellipse cx="60" cy="74" rx="36" ry="32" /></clipPath></defs>
+        <g className="bee-wings">
+          <ellipse cx={wx} cy={wy} rx="15" ry="22" transform={`rotate(-${wa} ${wx} ${wy})`} fill="#DDF1FF" stroke="#2A1F14" strokeWidth="3.5" />
+          <ellipse cx={120 - wx} cy={wy} rx="15" ry="22" transform={`rotate(${wa} ${120 - wx} ${wy})`} fill="#DDF1FF" stroke="#2A1F14" strokeWidth="3.5" />
+        </g>
+        <g className="bee-antennae">
+          <path d="M50 46 Q44 30 36 24" stroke="#2A1F14" strokeWidth="3.5" fill="none" strokeLinecap="round" /><circle cx="36" cy="24" r="5" fill="#2A1F14" />
+          <path d="M70 46 Q76 30 84 24" stroke="#2A1F14" strokeWidth="3.5" fill="none" strokeLinecap="round" /><circle cx="84" cy="24" r="5" fill="#2A1F14" />
+        </g>
+        {cheer && (
+          <g className="bee-arms">
+            <path className="arm-l" d="M26 70 Q12 58 14 44" stroke="#2A1F14" strokeWidth="5" fill="none" strokeLinecap="round" />
+            <path className="arm-r" d="M94 70 Q108 58 106 44" stroke="#2A1F14" strokeWidth="5" fill="none" strokeLinecap="round" />
+          </g>
+        )}
+        <ellipse cx="60" cy="74" rx="36" ry="32" fill="#FFC21A" />
+        <g clipPath={`url(#bc${uid})`} fill="#2A1F14"><rect x="20" y="88" width="80" height="8" /><rect x="20" y="101" width="80" height="8" /></g>
+        <ellipse cx="60" cy="74" rx="36" ry="32" fill="none" stroke="#2A1F14" strokeWidth="3.5" />
+        {cheer
+          ? <path d="M41 63 Q48 56 55 63M65 63 Q72 56 79 63" stroke="#2A1F14" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+          : <g className="bee-eyes">{eye(48)}{eye(72)}</g>}
+        <ellipse className="bee-blush" cx="38" cy="75" rx="5" ry="3.5" fill="#FF8FA3" opacity=".75" />
+        <ellipse className="bee-blush" cx="82" cy="75" rx="5" ry="3.5" fill="#FF8FA3" opacity=".75" />
+        {mouth}
+        {outfit && OUTFITS[outfit]}
+      </svg>
+      {tap > 0 && <span key={'h' + tap} className="bee-hearts" aria-hidden="true">{[0, 1, 2].map((i) => <i key={i} style={{ '--x': `${(i - 1) * 22}px`, '--d': `${i * 90}ms` }} />)}</span>}
+      {line && <span key={'s' + tap} className="bee-say" role="status">{line}</span>}
+    </span>
   )
 }
 

@@ -133,7 +133,7 @@ export default function ScreenPage() {
     return (
       <div className="screen">
         <div className="sc-wait">
-          <Bee mood={ended ? 'happy' : 'wait'} size={ended ? 96 : 150} className="sc-wait-bee" />
+          <Bee mood={ended ? 'happy' : 'wait'} size={ended ? 96 : 150} className="sc-wait-bee" outfit={ended ? 'cap' : undefined} />
           <h1 className="kanit">{ended ? 'จบคาบแล้ว รวงของแต่ละกลุ่ม' : title}</h1>
           {ended ? (
             <div className="sc-end-hives">
@@ -229,7 +229,7 @@ export default function ScreenPage() {
 
       {party && (
         <div className="sc-party" key={party.id} role="status">
-          <Bee mood="happy" size={170} className="bee-pop" />
+          <Bee mood="happy" size={170} className="bee-pop" outfit="cap" quiet />
           <b className="kanit">กลุ่ม {party.g} เต็มรวงแล้ว!</b>
           <span>ทุกคนในกลุ่มผ่านครบทั้ง 3 สถานี</span>
         </div>
