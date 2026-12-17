@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
-import { BeeLogo, StationHex, RoundMarks, Hex, Digits, CodeQr } from '../bee.jsx'
+import { BeeLogo, StationHex, RoundMarks, Digits, CodeQr, Hive, hiveCount } from '../bee.jsx'
 
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
@@ -20,11 +20,12 @@ export default function ScreenPage() {
     if (s && s.current_round > 0) {
       const [k, c] = await Promise.all([
         supabase.from('station_codes').select('station_id, code').eq('session_id', s.id).eq('round', s.current_round),
-        supabase.from('checkins').select('student_id, station_id, round').eq('session_id', s.id).eq('round', s.current_round),
+        // ทุกเช็คอินของคาบ: ใช้ทั้งนับคนเข้าสถานีรอบนี้ และเติมรวงของกลุ่ม
+        supabase.from('checkins').select('student_id, station_id, round, status, completed_at').eq('session_id', s.id),
       ])
       codes = k.data || []; checkins = c.data || []
     }
-    const { data: students } = await supabase.from('students').select('id, group_no').eq('active', true)
+    const { data: students } = await supabase.from('students').select('id, group_no, number, name').eq('active', true).order('number')
     setD({ s, codes, checkins, students: students || [] })
   }, [])
 
@@ -51,6 +52,62 @@ export default function ScreenPage() {
   const timeUp = running && remaining !== null && remaining <= 0
   const pct = running && startMs ? Math.min(100, Math.max(0, ((now - startMs) / (s.round_minutes * 60000)) * 100)) : 0
 
+  // รวงของแต่ละกลุ่ม: สมาชิก + สถานีที่ผ่านแล้ว
+  const hives = useMemo(() => {
+    const out = {}
+    for (const g of [1, 2, 3]) {
+      out[g] = (d?.students || []).filter((x) => x.group_no === g).map((m) => ({
+        ...m, passed: (d?.checkins || []).filter((c) => c.student_id === m.id && c.status === 'passed').map((c) => c.station_id),
+      }))
+    }
+    return out
+  }, [d])
+  // ประกาศล่าสุด: ใครผ่านสถานีไหน (3 รายการล่าสุด)
+  const feed = useMemo(() => {
+    const byId = Object.fromEntries((d?.students || []).map((x) => [x.id, x]))
+    return (d?.checkins || []).filter((c) => c.status === 'passed' && c.completed_at && byId[c.student_id])
+      .sort((a, b) => b.completed_at.localeCompare(a.completed_at)).slice(0, 3)
+      .map((c) => ({ ...c, who: byId[c.student_id] }))
+  }, [d])
+
+  // มีคนผ่านใหม่ → ช่องรวงเด้ง + เสียง · กลุ่มไหนรวงเต็มเป็นครั้งแรก → ฉลองบนจอ
+  const seen = useRef(null)
+  const [fresh, setFresh] = useState(() => new Set())
+  const [party, setParty] = useState(null)
+  const [sound, setSound] = useState(() => localStorage.getItem('src_screen_sound') === '1')
+  const audio = useRef(null)
+  useEffect(() => {
+    if (!d) return
+    const keys = d.checkins.filter((c) => c.status === 'passed').map((c) => `${c.student_id}-${c.station_id}`)
+    const full = [1, 2, 3].filter((g) => hives[g].length && hiveCount(hives[g]).got === hiveCount(hives[g]).total)
+    if (seen.current && seen.current.session === d.s?.id) {
+      const added = keys.filter((k) => !seen.current.keys.has(k))
+      const newFull = full.filter((g) => !seen.current.full.has(g))
+      if (added.length) {
+        setFresh(new Set(added))
+        if (sound) chime(audio, newFull.length ? 'full' : 'pass')
+      }
+      if (newFull.length) setParty({ g: newFull[0], id: Date.now() })
+    }
+    seen.current = { session: d.s?.id, keys: new Set(keys), full: new Set(full) }
+  }, [d, hives, sound])
+  useEffect(() => {
+    if (!fresh.size) return
+    const t = setTimeout(() => setFresh(new Set()), 6000)
+    return () => clearTimeout(t)
+  }, [fresh])
+  useEffect(() => {
+    if (!party) return
+    const t = setTimeout(() => setParty(null), 8000)
+    return () => clearTimeout(t)
+  }, [party])
+  function toggleSound() {
+    const on = !sound
+    setSound(on)
+    localStorage.setItem('src_screen_sound', on ? '1' : '0')
+    if (on) chime(audio, 'pass') // กดปุ่ม = ปลดล็อกเสียงของเบราว์เซอร์ และให้ครูได้ยินตัวอย่าง
+  }
+
   // หมดเวลารอบ 1–2 → เปลี่ยนรอบอัตโนมัติ แล้วโหลดรหัสใหม่
   useEffect(() => {
     if (timeUp && round < 3) advanceIfDue(s, now).then((ok) => ok && load())
@@ -72,12 +129,25 @@ export default function ScreenPage() {
     const [title, sub] = !d ? ['กำลังโหลด…', '']
       : !s || s.status === 'ended' ? ['Bee Math Station Rotation', 'รอครูเริ่มคาบเรียน']
       : ['เตรียมตัวให้พร้อม', 'สแกน QR ที่สถานี แล้วเลือกชื่อของตัวเองรอไว้']
+    const ended = s?.status === 'ended' && d.checkins.length > 0
     return (
       <div className="screen">
         <div className="sc-wait">
           <BeeLogo size={96} />
-          <h1 className="kanit">{title}</h1>
-          {sub && <p>{sub}</p>}
+          <h1 className="kanit">{ended ? 'จบคาบแล้ว รวงของแต่ละกลุ่ม' : title}</h1>
+          {ended ? (
+            <div className="sc-end-hives">
+              {[1, 2, 3].filter((g) => hives[g].length).map((g) => {
+                const { got, total } = hiveCount(hives[g])
+                return (
+                  <div key={g} className="sc-end-hive">
+                    <b className="kanit">กลุ่ม {g} <span className="mono">{got}/{total}</span></b>
+                    <Hive members={hives[g]} group={g} />
+                  </div>
+                )
+              })}
+            </div>
+          ) : sub && <p>{sub}</p>}
         </div>
         <button className="sc-full" onClick={fullscreen}>เต็มจอ</button>
       </div>
@@ -123,8 +193,9 @@ export default function ScreenPage() {
       <div className="sc-stations">
         {[1, 2, 3].map((st) => {
           const g = groupAt(st, round)
-          const members = d.students.filter((x) => x.group_no === g)
-          const inCount = d.checkins.filter((c) => c.station_id === st && members.some((m) => m.id === c.student_id)).length
+          const members = hives[g] || []
+          const inCount = d.checkins.filter((c) => c.round === round && c.station_id === st && members.some((m) => m.id === c.student_id)).length
+          const { got, total } = hiveCount(members)
           const code = d.codes.find((c) => c.station_id === st)?.code
           return (
             <div key={st} className="sc-st" style={{ '--c': BEE[st].color, '--soft': BEE[st].soft, '--line-c': BEE[st].line }}>
@@ -136,18 +207,60 @@ export default function ScreenPage() {
                 <CodeQr stationId={st} code={code} className="sc-qr" />
                 <div className="sc-code mono" key={code || 'none'}>{code || '----'}</div>
               </div>
-              <div className="sc-dots" aria-label={`กลุ่ม ${g} เข้าแล้ว ${inCount} จาก ${members.length} คน`}>
-                {members.map((m) => {
-                  const c = d.checkins.find((x) => x.student_id === m.id && x.station_id === st)
-                  return <Hex key={m.id} color={BEE[st].color} kind={c ? 'pass' : 'none'} size={30} />
-                })}
+              <div className="sc-hive-wrap">
+                <Hive members={members} group={g} fresh={fresh} className="sc-hive" />
               </div>
-              <div className="sc-st-foot"><span>{BEE[st].short}</span><span className="mono">เข้าแล้ว {inCount}/{members.length}</span></div>
+              <div className="sc-st-foot"><span className="mono">รวง {got}/{total}</span><span className="mono">เข้าสถานีแล้ว {inCount}/{members.length}</span></div>
             </div>
           )
         })}
       </div>
-      <button className="sc-full" onClick={fullscreen}>เต็มจอ</button>
+
+      <div className="sc-feed" aria-live="polite">
+        {feed.length ? (
+          <>
+            <span className={'sc-feed-hex' + (fresh.size ? ' fresh' : '')} key={feed[0].student_id + '-' + feed[0].station_id} aria-hidden="true" />
+            <b className="kanit">{feed[0].who.name} กลุ่ม {feed[0].who.group_no} ผ่าน S{feed[0].station_id}</b>
+            <span className="sc-feed-when mono">{agoText(now - new Date(feed[0].completed_at).getTime())}</span>
+            {feed[1] && <span className="sc-feed-prev">ก่อนหน้า: {feed[1].who.name} ผ่าน S{feed[1].station_id}</span>}
+          </>
+        ) : <span className="sc-feed-prev">ใครผ่านสถานี ชื่อจะขึ้นที่นี่ และรวงของกลุ่มจะเติมน้ำผึ้ง</span>}
+      </div>
+
+      {party && (
+        <div className="sc-party" key={party.id} role="status">
+          <BeeLogo size={120} />
+          <b className="kanit">กลุ่ม {party.g} เต็มรวงแล้ว!</b>
+          <span>ทุกคนในกลุ่มผ่านครบทั้ง 3 สถานี</span>
+        </div>
+      )}
+      <div className="sc-tools">
+        <button className="sc-full" onClick={toggleSound} aria-pressed={sound}>{sound ? 'ปิดเสียง' : 'เปิดเสียง'}</button>
+        <button className="sc-full" onClick={fullscreen}>เต็มจอ</button>
+      </div>
     </div>
   )
+}
+
+const agoText = (ms) => (ms < 60000 ? 'เมื่อสักครู่' : `${Math.floor(ms / 60000)} นาทีที่แล้ว`)
+
+// เสียงสั้น ๆ สร้างด้วย Web Audio (ไม่ต้องมีไฟล์เสียง): pass = ติ๊ง 2 โน้ต · full = ไล่ 4 โน้ต
+function chime(ref, kind) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext
+    if (!AC) return
+    const ctx = ref.current || (ref.current = new AC())
+    if (ctx.state === 'suspended') ctx.resume()
+    const notes = kind === 'full' ? [523.25, 659.25, 783.99, 1046.5] : [783.99, 1046.5]
+    notes.forEach((f, i) => {
+      const t = ctx.currentTime + i * 0.12
+      const o = ctx.createOscillator(), g = ctx.createGain()
+      o.type = 'sine'; o.frequency.value = f
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5)
+      o.connect(g).connect(ctx.destination)
+      o.start(t); o.stop(t + 0.55)
+    })
+  } catch { /* เบราว์เซอร์ไม่รองรับเสียง */ }
 }

@@ -4,7 +4,7 @@ import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { useLocal, useNow } from '../hooks'
-import { BeeLogo, StationHex, Check, Digits, Skeleton } from '../bee.jsx'
+import { BeeLogo, StationHex, Check, Digits, Skeleton, Hive, hiveCount } from '../bee.jsx'
 
 const POLL_MS = 5000
 
@@ -189,11 +189,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
           <div className="big-icon"><BeeLogo size={64} /></div>
           <h2>จบกิจกรรมแล้ว</h2>
           <p>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี</p>
-          <div className="progress-dots">
-            {[1, 2, 3].map((i) => (
-              <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': BEE[i].color }}><StationHex color={passedAll.includes(i) ? '#fff' : BEE[i].color} size={14} />S{i}</span>
-            ))}
-          </div>
+          {ctx.group?.length ? <GroupHive members={ctx.group} student={student} /> : <ProgressDots passedAll={passedAll} />}
           <p className="muted">{passedAll.length === 3 ? 'ครบทุกสถานี เยี่ยมมาก!' : 'สถานีที่ยังไม่ผ่าน ให้แจ้งครู'}</p>
         </section>
       </>
@@ -217,7 +213,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
     return (
       <>
         {header}
-        <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} />
+        <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} group={ctx.group} />
         {stationId === 3 && <Solutions list={ctx.solutions} />}
       </>
     )
@@ -814,7 +810,7 @@ function NextButton({ to }) {
   )
 }
 
-function Done({ stationId, mine, student, session, passedAll }) {
+function Done({ stationId, mine, student, session, passedAll, group }) {
   const g = student.group_no
   const r = session.current_round
   const nowAt = expectedStation(g, r)
@@ -829,11 +825,10 @@ function Done({ stationId, mine, student, session, passedAll }) {
         <div className="check"><svg width="88" height="98" viewBox="0 0 34 38" aria-hidden="true"><polygon className="hex-pop" points="17,1 33,10 33,28 17,37 1,28 1,10" fill="#f7b500" /><path className="tick-draw" d="M10 19.5l5 5 9-10" fill="none" stroke="#1e1a12" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
         <h2>ผ่าน Station {stationId} แล้ว</h2>
         {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
-        <div className="progress-dots">
-          {[1, 2, 3].map((i) => (
-            <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': BEE[i].color }}><StationHex color={passedAll.includes(i) ? '#fff' : BEE[i].color} size={14} />S{i}</span>
-          ))}
-        </div>
+        {group?.length ? (
+          <GroupHive members={group} student={student} freshKey={`${student.id}-${stationId}`}
+            stuck={nowAt === stationId ? group.filter((m) => m.id !== student.id && !m.passed.includes(stationId)) : []} stationId={stationId} />
+        ) : <ProgressDots passedAll={passedAll} />}
         {allDone ? (
           <p>ครบทุกสถานีแล้ว เยี่ยมมาก!</p>
         ) : moveNow ? null : next && !passedAll.includes(next) ? (
@@ -847,5 +842,31 @@ function Done({ stationId, mine, student, session, passedAll }) {
         )}
       </section>
     </>
+  )
+}
+
+function ProgressDots({ passedAll }) {
+  return (
+    <div className="progress-dots">
+      {[1, 2, 3].map((i) => (
+        <span key={i} className={passedAll.includes(i) ? 'on' : ''} style={{ '--c': BEE[i].color }}><StationHex color={passedAll.includes(i) ? '#fff' : BEE[i].color} size={14} />S{i}</span>
+      ))}
+    </div>
+  )
+}
+
+// รวงของกลุ่ม: 1 ช่อง = เพื่อน 1 คนผ่าน 1 สถานี · บอกชื่อเพื่อนที่ยังติดอยู่ที่สถานีนี้ ให้ช่วยกัน
+function GroupHive({ members, student, freshKey, stuck = [], stationId }) {
+  const { got, total } = hiveCount(members)
+  const fresh = useMemo(() => new Set(freshKey ? [freshKey] : []), [freshKey])
+  const names = stuck.slice(0, 3).map((m) => m.name).join(', ') + (stuck.length > 3 ? ` และอีก ${stuck.length - 3} คน` : '')
+  return (
+    <div className="hive-card">
+      <div className="hive-head"><b>รวงของกลุ่ม {student.group_no}</b><span>{got}/{total} ช่อง</span></div>
+      <Hive members={members} group={student.group_no} meId={student.id} fresh={fresh} />
+      {got === total ? <p className="hive-help"><b>รวงเต็มแล้ว!</b> ทั้งกลุ่มผ่านครบทุกสถานี</p>
+        : stuck.length ? <p className="hive-help">ยังไม่ผ่าน S{stationId}: {names} · ช่วยเพื่อนได้ รวงจะเต็มเร็วขึ้น</p>
+        : <p className="hive-help">1 ช่อง = เพื่อน 1 คนผ่าน 1 สถานี</p>}
+    </div>
   )
 }

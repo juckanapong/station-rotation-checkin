@@ -150,3 +150,29 @@ export function CodeQr({ stationId, code, className = '' }) {
     </span>
   )
 }
+
+// รวงผึ้งของกลุ่ม: แถวละ 1 สถานี (เรียงตามลำดับที่กลุ่มหมุน) ช่องละ 1 คน · ผ่านสถานีแล้ว = เติมน้ำผึ้ง
+// members: [{ id, number, name, passed: [station_id] }] · fresh: Set ของ `${student_id}-${station_id}` ที่เพิ่งเติม (เล่นอนิเมชัน)
+export const hiveCount = (members) => ({
+  got: members.reduce((n, m) => n + (m.passed?.length || 0), 0),
+  total: members.length * 3,
+})
+export function Hive({ members, group, meId, fresh, className = '' }) {
+  const order = [1, 2, 3].map((r) => expectedStation(group, r))
+  const { got, total } = hiveCount(members)
+  return (
+    <div className={'hive ' + className} role="img" aria-label={`รวงของกลุ่ม ${group} เติมแล้ว ${got} จาก ${total} ช่อง`}
+      style={{ '--n': members.length }}>
+      {order.map((st, i) => (
+        <div key={st} className={'hive-row' + (i === 1 ? ' off' : '')} style={{ '--c': BEE[st].color }}>
+          <span className="hive-lbl">S{st}</span>
+          {members.map((m) => {
+            const on = m.passed?.includes(st)
+            const cls = 'hive-cell' + (on ? ' on' : '') + (m.id === meId ? ' me' : '') + (fresh?.has(`${m.id}-${st}`) ? ' fresh' : '')
+            return <span key={m.id} className={cls}>{m.number}</span>
+          })}
+        </div>
+      ))}
+    </div>
+  )
+}

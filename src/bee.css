@@ -610,3 +610,49 @@
 @media (max-aspect-ratio: 1/1) { .dsp-codeqr { flex-direction: column; } .dsp-qr { width: min(70vw, 40vh); } }
 .scan-ok h2 { margin: 6px 0 2px; }
 .scan-ok .btn.block { margin-top: 16px; min-height: 54px; font-size: 18px; }
+
+/* รวงผึ้งของกลุ่ม (หน้านักเรียน จอห้องเรียน) · ขนาดช่องตั้งด้วย --hx */
+.hive { --hx: 40px; display: inline-flex; flex-direction: column; align-items: flex-start; font-family: var(--font-display); }
+.hive-row { display: flex; align-items: center; gap: calc(var(--hx) * .12); }
+.hive-row + .hive-row { margin-top: calc(var(--hx) * -.2); }
+.hive-row.off .hive-lbl + .hive-cell { margin-left: calc(var(--hx) * .56); }
+.hive-lbl { width: calc(var(--hx) * .95); font-size: calc(var(--hx) * .42); font-weight: 600; color: var(--c); }
+.hive-cell { width: var(--hx); height: calc(var(--hx) * 1.15); display: grid; place-items: center; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--cream-2); color: var(--muted); font-size: calc(var(--hx) * .34); font-variant-numeric: tabular-nums; transition: background-color .4s var(--ease); }
+.hive-cell.on { background: var(--honey); color: var(--ink); }
+.hive-cell.me { font-weight: 700; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.hive-cell.fresh { animation: hive-pop .8s var(--ease) .25s both; }
+@keyframes hive-pop { from { transform: scale(.3); } 60% { transform: scale(1.18); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .hive-cell.fresh { animation: none; } }
+
+/* หน้านักเรียน: การ์ดรวงหลังผ่านสถานี */
+.hive-card { background: var(--honey-soft); border-radius: 18px; padding: 14px 14px 16px; margin: 14px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.hive-card .hive { --hx: min(42px, calc((100vw - 110px) / (var(--n) + 2.2))); }
+.hive-head { align-self: stretch; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.hive-head b { font-family: var(--font-display); font-weight: 600; font-size: 17px; }
+.hive-head span { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-size: 15px; color: var(--ink-2); }
+.hive-help { margin: 0; font-size: 15px; color: var(--ink-2); text-align: center; }
+
+/* จอห้องเรียน: รวงของกลุ่ม แถบประกาศสด และฉลองรวงเต็ม */
+.screen .sc-timer { font-size: min(14.6vw, 21vh); }
+.screen .sc-st { gap: 1.4vh; }
+.screen .sc-qr { width: min(8vw, 13vh); }
+.sc-hive-wrap { display: flex; justify-content: center; }
+.sc-hive { --hx: min(3.9vh, calc(21vw / (var(--n) + 2.4))); }
+.sc-feed { flex: none; display: flex; align-items: center; gap: 1.2vw; min-height: 6vh; padding: 1.2vh 1.8vw; border-radius: 14px; background: var(--ink); color: var(--paper); }
+.sc-feed b { font-size: min(2vw, 3.6vh); font-weight: 500; }
+.sc-feed-when, .sc-feed-prev { font-size: min(1.4vw, 2.6vh); color: var(--line-4); }
+.sc-feed-prev { margin-left: auto; }
+.sc-feed > .sc-feed-prev:only-child { margin-left: 0; }
+.sc-feed-hex { flex: none; width: 3vh; height: 3.45vh; background: var(--honey); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.sc-feed-hex.fresh { animation: hive-pop .8s var(--ease) both; }
+.sc-tools { position: absolute; right: 1.2vw; bottom: 1.2vh; display: flex; gap: 8px; z-index: 3; }
+.sc-tools .sc-full { position: static; }
+.sc-party { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 1.6vh; padding: 5vh 6vw; border-radius: 32px; background: var(--honey); color: var(--ink); box-shadow: var(--shadow-float); text-align: center; animation: party-in .6s var(--ease) both; }
+.sc-party b { font-size: min(5vw, 9vh); font-weight: 600; line-height: 1.15; }
+.sc-party span { font-size: min(1.8vw, 3.2vh); }
+@keyframes party-in { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sc-party, .sc-feed-hex.fresh { animation: none; } }
+.sc-end-hives { display: flex; flex-wrap: wrap; justify-content: center; gap: 3vh 4vw; margin-top: 2vh; }
+.sc-end-hive { display: flex; flex-direction: column; align-items: center; gap: 1.4vh; background: var(--paper); border-radius: 20px; padding: 2.4vh 2vw; }
+.sc-end-hive b { font-size: min(2vw, 3.6vh); font-weight: 500; }
+.sc-end-hive .hive { --hx: min(5vh, calc(24vw / (var(--n) + 2.4))); }
