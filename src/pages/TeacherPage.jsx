@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME } from '../config'
-import { useNow } from '../hooks'
-import { BeeLogo, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
+import { useNow, useLocal } from '../hooks'
+import { teacherNeeds } from '../needs'
+import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
 const fmtDur = (ms) => fmtClock(ms)
@@ -271,6 +272,12 @@ function DashView({ d, reload, toast }) {
   const fastest = durations.reduce((m, x) => (!m || x.ms < m.ms ? x : m), null)
   const pending = checkins.filter((c) => c.status === 'in_progress').length
 
+  // ใครต้องการครูตอนนี้ (เรียงตามความเร่งด่วน)
+  const needs = useMemo(() => teacherNeeds({ active, byKey, checkins, round, running, startMs, minutes, now, questions }),
+    // คำนวณใหม่ทุก 15 วินาทีพอ ไม่ต้องทุกวินาที
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [active, byKey, checkins, round, running, startMs, minutes, Math.floor(now / 15000), questions])
+
   // เหตุการณ์ล่าสุด
   const feed = checkins
     .map((c) => ({ c, at: c.completed_at || c.checked_in_at }))
@@ -406,13 +413,9 @@ function DashView({ d, reload, toast }) {
         </div>
       </section>
 
-      {late.length > 0 && (
-        <div className="b-alert" role="status">
-          <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><polygon points="11,1 21,6.5 21,17.5 11,23 1,17.5 1,6.5" fill="#f5b70a" /><path d="M11 7v6M11 16.5v.5" stroke="#2a2112" strokeWidth="2.4" strokeLinecap="round" /></svg>
-          <b>ยังไม่เช็คอินรอบที่ {round} · {late.length} คน</b>
-          {late.map((s) => <span key={s.id}>{s.name} (กลุ่ม {s.group_no} → S{expectedStation(s.group_no, round)})</span>)}
-          <small>เตือนหลังเริ่มรอบ {ALERT_AFTER_MIN} นาที</small>
-        </div>
+      {running && round > 0 && (
+        <NeedsPanel key={session.id} sessionId={session.id} items={needs} total={active.length}
+          onOpen={(it) => setDetail({ student: it.student, stationId: it.stationId })} />
       )}
 
       <section className="b-kpis" aria-label="สรุป">
@@ -766,5 +769,61 @@ function StudentRow({ s, onSave, onRemove }) {
           : <button className="btn small" onClick={() => setAsk(true)}>ลบ</button>}
       </td>
     </tr>
+  )
+}
+
+// แผง "ใครต้องการครูตอนนี้": เรียงด่วนก่อน · กด "รับทราบ" เพื่อซ่อน (จะกลับมาเองเมื่อสถานะของคนนั้นเปลี่ยน)
+const NEED_LIMIT = 6
+function NeedsPanel({ sessionId, items, total, onOpen }) {
+  const [hidden, setHidden] = useLocal(`src_needs_${sessionId}`, {})
+  const [all, setAll] = useState(false)
+  const shown = items.filter((it) => hidden[it.id] !== it.sig)
+  const muted = items.length - shown.length
+  const people = new Set(items.filter((it) => it.student).map((it) => it.student.id)).size
+  const fine = Math.max(0, total - people)
+  const list = all ? shown : shown.slice(0, NEED_LIMIT)
+  const count = shown.filter((it) => it.level !== 'info').length
+
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\) /, '')
+    document.title = count ? `(${count}) ${base}` : base
+    return () => { document.title = base }
+  }, [count])
+
+  return (
+    <section className="panel b-needs" aria-labelledby="needs-h">
+      <div className="b-needs-head">
+        <h2 id="needs-h">ใครต้องการครูตอนนี้</h2>
+        <span className="lbl">เรียงตามความเร่งด่วน · อัปเดตเอง</span>
+      </div>
+      {shown.length === 0 ? (
+        <div className="b-needs-empty">
+          <Bee mood="happy" size={56} />
+          <p><b>ตอนนี้ยังไม่มีใครต้องการครู</b><span>ทุกคนอยู่ในสถานีของตัวเองและยังไม่ติดอะไร</span></p>
+        </div>
+      ) : (
+        <ul className="b-needs-list">
+          {list.map((it) => (
+            <li key={it.id} className={'b-need ' + it.level}>
+              <span className="b-need-hex" aria-hidden="true">{it.badge}</span>
+              <div className="b-need-txt">
+                <small>{it.tag}</small>
+                <b>{it.title}</b>
+                {it.sub && <span>{it.sub}</span>}
+              </div>
+              <div className="b-need-act">
+                {it.student && <button className="btn small" onClick={() => onOpen(it)}>ดู / อนุมัติ</button>}
+                <button className="btn small ghost" onClick={() => setHidden({ ...hidden, [it.id]: it.sig })} aria-label={`รับทราบ: ${it.title}`}>รับทราบ</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="b-needs-foot">
+        {shown.length > NEED_LIMIT && <button className="link" onClick={() => setAll(!all)}>{all ? 'ย่อรายการ' : `ดูอีก ${shown.length - NEED_LIMIT} รายการ`}</button>}
+        {fine > 0 && <span className="muted">อีก {fine} คนเรียบร้อยดี ไม่ต้องทำอะไร</span>}
+        {muted > 0 && <button className="link" onClick={() => setHidden({})}>แสดงที่รับทราบแล้ว ({muted})</button>}
+      </div>
+    </section>
   )
 }
