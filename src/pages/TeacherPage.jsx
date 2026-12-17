@@ -6,6 +6,7 @@ import { useNow, useLocal } from '../hooks'
 import { teacherNeeds } from '../needs'
 import { sessionSummary, summaryText } from '../summary'
 import { stationTable, groupAtS1 } from '../table1'
+import { checkDb, REPAIR_FILE } from '../health'
 import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
@@ -178,6 +179,7 @@ function Dashboard({ email }) {
       </header>
       <main className="b-main">
         {err && <div className="alert">{err}</div>}
+        {d && <DbHealth d={d} reload={reload} />}
         {!d ? <Skeleton className="panel" rows={[40, 90, 75, 60]} label="กำลังโหลดข้อมูล" />
           : tab === 'dash' ? <DashView d={d} reload={reload} toast={toast} />
           : tab === 'summary' ? <SummaryView d={d} toast={toast} />
@@ -190,6 +192,32 @@ function Dashboard({ email }) {
 }
 
 // ---------------------------------------------------------------------
+// ตรวจว่าฐานข้อมูลตรงกับเว็บรุ่นนี้ ไม่ตรงแล้วบอกครูว่าต้องรันไฟล์ไหน (ตรวจครั้งเดียวตอนเปิดหน้า และเมื่อกดตรวจอีกครั้ง)
+
+function DbHealth({ d, reload }) {
+  const [res, setRes] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [n, setN] = useState(0)
+  const latest = useRef(d)
+  latest.current = d
+  useEffect(() => {
+    let alive = true
+    checkDb(supabase, latest.current).then((r) => alive && setRes(r)).finally(() => alive && setBusy(false))
+    return () => { alive = false }
+  }, [n])
+  async function again() { setBusy(true); await reload(); setN((x) => x + 1) }
+  if (!res || res.ok) return null
+  return (
+    <section className="b-health" role="alert">
+      <div>
+        <h2>ฐานข้อมูลยังไม่ตรงกับหน้าเว็บรุ่นนี้</h2>
+        <ul>{res.issues.map((t) => <li key={t}>{t}</li>)}</ul>
+        <p>วิธีแก้: เปิด Supabase › SQL Editor › New query วางไฟล์ <code>{REPAIR_FILE}</code> ทั้งไฟล์แล้วกด Run (ไม่ลบข้อมูล รันซ้ำได้)</p>
+      </div>
+      <button className="btn" disabled={busy} onClick={again}>{busy ? 'กำลังตรวจ…' : 'รันแล้ว ตรวจอีกครั้ง'}</button>
+    </section>
+  )
+}
 
 function DashView({ d, reload, toast }) {
   const { session, students, stations, checkins, codes, questions, answers } = d

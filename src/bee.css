@@ -761,3 +761,11 @@
   .b-t1-clock { width: 100%; }
   .b-t1-clock > div { flex: 1; }
 }
+
+/* เตือนเมื่อฐานข้อมูลไม่ตรงกับเว็บรุ่นนี้ */
+.b-health { order: -4; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; padding: 20px 24px; border-radius: var(--r-card); background: #fbe9e7; color: var(--ink); }
+.b-health h2 { margin: 0 0 6px; font-family: var(--font-display); font-weight: 500; font-size: 21px; color: var(--red-ink); }
+.b-health ul { margin: 0 0 8px; padding-left: 20px; line-height: 1.6; }
+.b-health p { margin: 0; font-size: 15px; }
+.b-health code { background: var(--paper); padding: 1px 6px; border-radius: 6px; font-size: .95em; }
+.b-health > div { flex: 1 1 420px; }
