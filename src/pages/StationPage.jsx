@@ -3,6 +3,7 @@ import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE, BAL_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
+import { myRecap } from '../recap'
 import { useLocal, useNow } from '../hooks'
 import { BeeLogo, Bee, StationHex, Check, Digits, Skeleton, Hive, hiveCount } from '../bee.jsx'
 
@@ -192,6 +193,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
           {ctx.group?.length ? <GroupHive members={ctx.group} student={student} /> : <ProgressDots passedAll={passedAll} />}
           <p className="muted">{passedAll.length === 3 ? 'ครบทุกสถานี เยี่ยมมาก!' : 'สถานีที่ยังไม่ผ่าน ให้แจ้งครู'}</p>
         </section>
+        <Recap ctx={ctx} />
       </>
     )
   }
@@ -214,6 +216,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
       <>
         {header}
         <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} group={ctx.group} />
+        {passedAll.length === 3 && <Recap ctx={ctx} />}
         {stationId === 3 && <Solutions list={ctx.solutions} />}
       </>
     )
@@ -957,6 +960,40 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
         )}
       </section>
     </>
+  )
+}
+
+// สมุดผึ้งของฉัน: สิ่งที่ทำในแต่ละสถานี และเรื่องที่ยังไม่มั่นใจพร้อมที่ฝึกต่อ
+function Recap({ ctx }) {
+  const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions }), [ctx])
+  return (
+    <section className="card recap">
+      <h2>สมุดผึ้งของฉัน</h2>
+      <ul className="recap-rows">
+        {r.rows.map((x) => (
+          <li key={x.st} className={x.passed ? 'on' : ''} style={{ '--c': BEE[x.st].color, '--soft': BEE[x.st].soft }}>
+            <StationHex color={BEE[x.st].color} size={30} id={x.st} />
+            <span><small>S{x.st} · {BEE[x.st].short}</small><b>{x.line}</b></span>
+          </li>
+        ))}
+      </ul>
+      {r.next.length > 0 ? (
+        <>
+          <h3>ฝึกต่อที่บ้าน</h3>
+          <ul className="recap-next">
+            {r.next.map((n) => (
+              <li key={n.topic} style={{ '--c': BEE[n.st].color }}>
+                <b>{n.topic}</b>
+                <span>{n.todo}</span>
+              </li>
+            ))}
+          </ul>
+          {r.next.some((n) => /Bee Math/.test(n.todo)) && (
+            <a className="btn block" href={GAME_URL} target="_blank" rel="noopener noreferrer">เปิดเกม Bee Math</a>
+          )}
+        </>
+      ) : r.passed === 3 ? <p className="muted">ไม่มีเรื่องที่บอกว่ายังไม่มั่นใจ ลองเล่นผึ้งเร่งรีบในเกมเพื่อทำให้เร็วขึ้นอีก</p> : null}
+    </section>
   )
 }
 

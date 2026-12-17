@@ -769,3 +769,19 @@
 .b-health p { margin: 0; font-size: 15px; }
 .b-health code { background: var(--paper); padding: 1px 6px; border-radius: 6px; font-size: .95em; }
 .b-health > div { flex: 1 1 420px; }
+
+/* สมุดผึ้งของฉัน (หน้านักเรียนตอนจบคาบ) */
+.bee-st .recap { display: flex; flex-direction: column; gap: 12px; }
+.bee-st .recap h2 { margin: 0; }
+.bee-st .recap h3 { margin: 8px 0 0; font-family: var(--font-display); font-weight: 500; font-size: 19px; }
+.recap-rows, .recap-next { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.recap-rows li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; background: var(--cream); }
+.recap-rows li.on { background: var(--soft); }
+.recap-rows li > span { display: flex; flex-direction: column; min-width: 0; }
+.recap-rows small { font-size: 13px; color: var(--c); font-weight: 600; }
+.recap-rows b { font-family: var(--font-num); font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+.recap-rows li:not(.on) b { font-family: inherit; font-weight: 500; color: var(--muted); }
+.recap-next li { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-radius: 18px; background: var(--honey-soft); }
+.recap-next b { font-weight: 600; color: var(--c); }
+.recap-next span { font-size: 15px; line-height: 1.5; }
+.bee-st .recap .btn { justify-content: center; }
