@@ -1,6 +1,6 @@
 // สรุปหลังคาบ: ใครต้องตามต่อ · กลุ่มสอนซ่อมคาบหน้า · Exit Ticket รายข้อ · เวลาเฉลี่ยต่อสถานี
 // คำนวณจากข้อมูลชุดเดียวกับ Dashboard (ไม่ต้องเพิ่มอะไรในฐานข้อมูล)
-import { UNSURE, BAR_UNSURE, roundFor } from './config'
+import { UNSURE, BAR_UNSURE, BAL_UNSURE, roundFor } from './config'
 
 const byNumber = (a, b) => a.group_no - b.group_no || a.number - b.number
 
@@ -37,6 +37,7 @@ export function sessionSummary({ students, checkins, questions = [], answers = [
     const who = mine.filter((c) => c.details?.kind === kind && c.details.unsure === id).map((c) => name(c.student_id)).filter(Boolean).sort(byNumber)
     if (who.length) reteach.push({ id: `${kind}-${id}`, title: t, from: where, who })
   })
+  topics('balance', BAL_UNSURE, 'บอกเองที่ S1 ตาชั่ง')
   topics('game', UNSURE, 'บอกเองที่ S2 เกม')
   topics('exit', BAR_UNSURE, 'บอกเองที่ S3 บาร์โมเดล')
 

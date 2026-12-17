@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE } from '../config'
+import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE, BAL_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { useLocal, useNow } from '../hooks'
 import { BeeLogo, Bee, StationHex, Check, Digits, Skeleton, Hive, hiveCount } from '../bee.jsx'
@@ -249,6 +249,8 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
         <CheckIn stationId={stationId} student={student} scanned={scanned} onScanUsed={onScanUsed} onDone={(r) => { setLocal(r); reload() }} />
       ) : station?.evidence_kind === 'exit_ticket' ? (
         <ExitTicket ctx={ctx} station={station} mine={mine} student={student} local={local} onDone={reload} />
+      ) : station?.evidence_kind === 'balance' ? (
+        <BalanceEvidence station={station} student={student} local={local} onDone={reload} />
       ) : station?.evidence_kind === 'game' ? (
         <GameEvidence station={station} student={student} local={local} mine={mine} onDone={reload} />
       ) : (
@@ -351,6 +353,118 @@ function Evidence({ station, student, local, onDone }) {
       {err && <div className="alert">{err}</div>}
       <button className="btn primary block" disabled={busy || !ok}>{busy ? 'กำลังส่ง…' : 'ส่งหลักฐาน'}</button>
     </form>
+  )
+}
+
+// Station 1: ตาชั่ง PhET (supabase/migrate_station1.sql) สมการ + ค่า x ตรวจด้วยการแทนค่า (ตรวจซ้ำที่เซิร์ฟเวอร์)
+// บอกสิ่งที่ทำกับตาชั่งทั้งสองข้าง และเรื่องที่ยังไม่มั่นใจ เพื่อให้ครูจัดกลุ่มสอนซ่อม
+const EMPTY_BAL = { eq: '', x: '', steps: '', unsure: '' }
+const STEP_HINTS = ['เอาออกทั้งสองข้างเท่ากัน', 'ใส่เพิ่มทั้งสองข้างเท่ากัน', 'แบ่งทั้งสองข้างเป็นส่วนเท่ากัน']
+
+function BalanceEvidence({ station, student, local, onDone }) {
+  const [saved, setSaved] = useLocal(`src_bal_${local.checkin_id}`, EMPTY_BAL)
+  const d = { ...EMPTY_BAL, ...(saved || {}) }
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const set = (patch) => { setErr(''); setSaved({ ...d, ...patch }) }
+  const chk = useMemo(() => checkEquation(d.eq, d.x), [d.eq, d.x])
+  const eqOk = chk.status === 'ok'
+  const stepsOk = d.steps.trim().length >= 4
+  const ready = eqOk && stepsOk && !!d.unsure
+  const color = BEE[1].color
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!ready) return
+    setBusy(true); setErr('')
+    const { error } = await supabase.rpc('student_submit_balance', {
+      p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code,
+      p_equation: d.eq, p_x: d.x, p_steps: d.steps, p_unsure: d.unsure,
+    })
+    setBusy(false)
+    if (error) return setErr(errMsg(error))
+    setSaved(null)
+    onDone()
+  }
+
+  const addHint = (h) => set({ steps: d.steps.trim() ? `${d.steps.trim()} แล้ว${h}` : h })
+
+  const eqMsg = {
+    ok: <><Check size={16} /> แทน x = {d.x.trim()}: {chk.sub} ได้ {fmtNum(chk.lhs)} = {fmtNum(chk.rhs)} ตาชั่งสมดุล</>,
+    false: <>แทน x = {d.x.trim()}: ข้างซ้ายหนัก {fmtNum(chk.lhs)} ข้างขวาหนัก {fmtNum(chk.rhs)} ตาชั่งยังเอียง ลองตรวจอีกครั้ง</>,
+    trivial: <>ใส่สมการจากตาชั่งตอนเริ่ม เช่น 3x + 4 = 19 ไม่ใช่แค่ x = คำตอบ</>,
+    badx: <>ค่า x ต้องเป็นตัวเลข เช่น 5, -3 หรือ 2.5</>,
+    invalid: <>ยังอ่านสมการไม่ได้ ลองเขียนแบบ 3x + 4 = 19 หรือ 2(x + 3) = 14</>,
+  }[chk.status]
+
+  return (
+    <>
+      <section className="card game-intro">
+        <h2>ที่สถานีนี้ ฉันจะ…</h2>
+        <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
+        <ul className="can-do">
+          <li><StationHex color={color} size={16} />เขียนสมการจากตาชั่งที่สมดุลได้</li>
+          <li><StationHex color={color} size={16} />ทำเหมือนกันทั้งสองข้าง ตาชั่งจึงยังสมดุล</li>
+          <li><StationHex color={color} size={16} />หาค่า x แล้วแทนค่ากลับเพื่อตรวจคำตอบ</li>
+        </ul>
+      </section>
+
+      <form className="card game-form" onSubmit={submit}>
+        <h2>ส่งหลักฐานจากตาชั่ง</h2>
+        {station?.evidence_prompt && <p className="muted">{station.evidence_prompt}</p>}
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">1</span>สมการจากตาชั่งตอนเริ่ม และค่า x</legend>
+          <div className="eq-row">
+            <label className="eq-field">สมการ
+              <input type="text" value={d.eq} onChange={(e) => set({ eq: e.target.value })} placeholder="3x + 4 = 19"
+                autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={80} aria-describedby="bal-msg" />
+            </label>
+            <label className="eq-field x">x =
+              <input type="text" value={d.x} onChange={(e) => set({ x: e.target.value })} placeholder="5"
+                autoComplete="off" maxLength={20} aria-describedby="bal-msg" />
+            </label>
+          </div>
+          <p id="bal-msg" className={'eq-msg ' + chk.status} aria-live="polite">
+            {eqMsg || 'พิมพ์สมการและค่า x แล้วระบบจะแทนค่าให้ดูว่าตาชั่งสมดุลไหม'}
+          </p>
+        </fieldset>
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">2</span>ฉันทำอะไรกับตาชั่งทั้งสองข้าง</legend>
+          <div className="gl-chips bal-hints">
+            {STEP_HINTS.map((h) => (
+              <button key={h} type="button" className="gl-chip" onClick={() => addHint(h)}>+ {h}</button>
+            ))}
+          </div>
+          <label className="field bal-steps">
+            <textarea rows={3} aria-label="สิ่งที่ฉันทำกับตาชั่ง" value={d.steps} onChange={(e) => set({ steps: e.target.value })} maxLength={300}
+              placeholder="เช่น เอา 4 ออกทั้งสองข้าง เหลือ 3x = 15 แล้วแบ่งทั้งสองข้างเป็น 3 ส่วน" />
+          </label>
+        </fieldset>
+
+        <fieldset className="gq">
+          <legend><span className="gq-n">3</span>เรื่องที่ฉันยังไม่มั่นใจ</legend>
+          <div className="gl-chips">
+            {BAL_UNSURE.map(([id, name]) => (
+              <label key={id} className={'gl-chip radio' + (d.unsure === id ? ' on' : '')}>
+                <input type="radio" name="bal-unsure" checked={d.unsure === id} onChange={() => set({ unsure: id })} />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <ul className="g-criteria" aria-label="เกณฑ์ผ่านสถานี">
+          <li className={eqOk ? 'met' : ''}><Check size={14} />สมการกับค่า x ทำให้ตาชั่งสมดุล (ข้อ 1)</li>
+          <li className={stepsOk ? 'met' : ''}><Check size={14} />บอกสิ่งที่ทำกับตาชั่ง (ข้อ 2)</li>
+          <li className={d.unsure ? 'met' : ''}><Check size={14} />เลือกเรื่องที่ยังไม่มั่นใจ (ข้อ 3)</li>
+        </ul>
+
+        {err && <div className="alert" role="alert">{err}</div>}
+        <button className="btn primary block" disabled={busy || !ready}>{busy ? 'กำลังส่ง…' : 'ส่งหลักฐาน'}</button>
+      </form>
+    </>
   )
 }
 

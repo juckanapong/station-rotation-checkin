@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME } from '../config'
+import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME, BAL_UNSURE, BAL_UNSURE_NAME } from '../config'
 import { useNow, useLocal } from '../hooks'
 import { teacherNeeds } from '../needs'
 import { sessionSummary, summaryText } from '../summary'
@@ -252,6 +252,11 @@ function DashView({ d, reload, toast }) {
     return { q, pct: a.length ? Math.round((a.filter((x) => x.is_correct).length / a.length) * 100) : 0 }
   })
 
+  // Station 1 (ตาชั่ง): เรื่องที่ยังไม่มั่นใจ
+  const bals = checkins.filter((c) => c.details?.kind === 'balance')
+  const balCount = BAL_UNSURE.map(([id, name]) => ({ id, name, n: bals.filter((c) => c.details.unsure === id).length }))
+  const balMax = Math.max(1, ...balCount.map((u) => u.n))
+
   // Station 2 (เกม): เรื่องที่ยังไม่มั่นใจ และคะแนนผึ้งเร่งรีบ
   const games = checkins.filter((c) => c.details?.kind === 'game')
   const unsureCount = UNSURE.map(([id, name]) => ({ id, name, n: games.filter((c) => c.details.unsure === id).length }))
@@ -484,6 +489,19 @@ function DashView({ d, reload, toast }) {
             )}
           </div>
 
+          {bals.length > 0 && (
+            <div className="panel b-game">
+              <h2>ตาชั่ง S1: ยังไม่มั่นใจ</h2>
+              <ul className="b-meta"><li>ส่งสมการจากตาชั่งแล้ว {bals.length} คน</li></ul>
+              {balCount.map((u) => (
+                <div key={u.id} className={'b-q' + (u.id === 'none' ? ' calm' : '')}>
+                  <div className="b-q-top"><span>{u.name}</span><b className="mono">{u.n} คน</b></div>
+                  <div className={'b-bar' + (u.id === 'none' ? ' green' : '')}><i style={{ transform: `scaleX(${u.n / balMax})` }} /></div>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="panel b-game">
             <h2>เรื่องที่ยังไม่มั่นใจ</h2>
             {games.length === 0 ? <p className="muted">ยังไม่มีคนส่งหลักฐาน Bee Math Game</p> : (
@@ -656,6 +674,12 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload,
                 {checkin.details.equation && <><dt>สมการที่แก้</dt><dd className="mono">{checkin.details.equation} ได้ x = {checkin.details.x} <Check size={14} /></dd></>}
                 <dt>ผึ้งเร่งรีบ</dt><dd>{checkin.details.timed ?? '-'}{checkin.details.timed != null && ' ข้อ'}</dd>
                 {checkin.details.kind === 'game' && <><dt>ยังไม่มั่นใจ</dt><dd>{UNSURE_NAME[checkin.details.unsure] || '-'}</dd></>}
+              </>
+            ) : checkin.details?.kind === 'balance' ? (
+              <>
+                <dt>สมการจากตาชั่ง</dt><dd className="mono">{checkin.details.equation} ได้ x = {checkin.details.x} <Check size={14} /></dd>
+                <dt>สิ่งที่ทำ</dt><dd className="ev">{checkin.details.steps || '-'}</dd>
+                <dt>ยังไม่มั่นใจ</dt><dd>{BAL_UNSURE_NAME[checkin.details.unsure] || '-'}</dd>
               </>
             ) : checkin.details?.kind === 'exit' ? (
               <>

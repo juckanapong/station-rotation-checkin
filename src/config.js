@@ -58,3 +58,10 @@ export const BAR_UNSURE = [
   ['write', 'เขียนสมการจากโจทย์'], ['none', 'มั่นใจทุกขั้น'],
 ]
 export const BAR_UNSURE_NAME = Object.fromEntries(BAR_UNSURE)
+
+// Station 1 (ตาชั่ง PhET): เรื่องที่ยังไม่มั่นใจ · id ต้องตรงกับ supabase/migrate_station1.sql
+export const BAL_UNSURE = [
+  ['write', 'เขียนสมการจากตาชั่ง'], ['same', 'ทำเหมือนกันทั้งสองข้าง'], ['order', 'ลำดับขั้นตอน'],
+  ['check', 'แทนค่าตรวจคำตอบ'], ['none', 'มั่นใจทุกเรื่อง'],
+]
+export const BAL_UNSURE_NAME = Object.fromEntries(BAL_UNSURE)
