@@ -574,3 +574,39 @@
 .sol-list p { margin: 4px 0 0; font-size: 16px; line-height: 1.55; }
 .bee .ans.labeled { list-style: none; padding-left: 0; }
 .bee .b-meta { list-style: none; margin: 4px 0 14px; padding: 0; display: grid; gap: 2px; font-size: 14px; color: var(--muted); }
+
+/* Station 2: ภารกิจที่เกมส่งผลมาเอง · ช่องหกเหลี่ยมเติมน้ำผึ้งเมื่อถึงเกณฑ์ */
+.game-auto h2 { margin-top: 4px; }
+.game-auto .game-open.wait { opacity: .6; cursor: progress; }
+.ga-h { margin: 22px 0 10px; font-family: var(--font-display); font-weight: 600; font-size: 18px; }
+.ga-missions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ga-missions li { display: flex; align-items: center; gap: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; transition: background-color .3s var(--ease), border-color .3s var(--ease); }
+.ga-missions li.met { background: var(--honey-soft); border-color: var(--honey-line); }
+.ga-hex { flex: none; width: 30px; height: 34px; display: grid; place-items: center; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--cream-2); color: var(--ink); }
+.ga-missions li.met .ga-hex { background: var(--honey); animation: ga-pop .5s var(--ease); }
+.ga-txt { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.ga-txt b { font-weight: 600; }
+.ga-txt small { color: var(--muted); font-size: 14px; }
+.ga-n { font-size: 16px; }
+.ga-wait { margin: 10px 0 0; font-size: 14px; }
+.ga-unsure { margin-top: 18px; }
+.ga-unsure legend { font-family: var(--font-display); font-weight: 600; font-size: 18px; margin-bottom: 8px; }
+.game-auto > .btn.block { margin-top: 16px; }
+.ga-manual { display: block; margin: 14px auto 0; font-size: 15px; }
+@keyframes ga-pop { from { transform: scale(.4); } 70% { transform: scale(1.12); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ga-missions li.met .ga-hex { animation: none; } }
+
+/* QR เช็คอินที่เปลี่ยนทุกรอบ (จอห้องเรียน และจอที่สถานี) */
+.code-qr { display: inline-block; background: #fff; border-radius: 12px; padding: 8px; line-height: 0; flex: none; }
+.code-qr img, .code-qr i { display: block; width: 100%; aspect-ratio: 1; }
+.sc-codeqr { display: flex; align-items: center; gap: 1.2vw; }
+.sc-qr { width: min(9vw, 17vh); }
+.sc-codeqr .sc-code { flex: 1; font-size: min(5.2vw, 10vh); }
+.dsp-codeqr { display: flex; align-items: center; gap: 4vw; }
+.dsp-qr { width: min(34vw, 46vh); border-radius: 20px; padding: 14px; }
+.dsp-code-col { display: flex; flex-direction: column; align-items: center; gap: 1.5vh; }
+.dsp-qr-lbl { font-size: min(2.2vw, 3.8vh); color: var(--ink-2); }
+.dsp-codeqr .dsp-code { font-size: min(11vw, 20vh); }
+@media (max-aspect-ratio: 1/1) { .dsp-codeqr { flex-direction: column; } .dsp-qr { width: min(70vw, 40vh); } }
+.scan-ok h2 { margin: 6px 0 2px; }
+.scan-ok .btn.block { margin-top: 16px; min-height: 54px; font-size: 18px; }

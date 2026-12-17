@@ -643,12 +643,13 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload,
             <dt>สถานะ</dt><dd>{checkin.status === 'passed' ? 'ผ่านแล้ว' : 'อยู่ในสถานี'}{checkin.approved_by_teacher && ' (ครูอนุมัติ)'}</dd>
             <dt>เวลาเข้า</dt><dd>{fmtTime(checkin.checked_in_at)} (รอบที่ {checkin.round})</dd>
             {checkin.completed_at && <><dt>เวลาผ่าน</dt><dd>{fmtTime(checkin.completed_at)}</dd></>}
-            {checkin.details?.kind === 'game' ? (
+            {checkin.details?.kind === 'game' || checkin.details?.kind === 'game_live' ? (
               <>
+                <dt>ที่มา</dt><dd>{checkin.details.kind === 'game_live' ? 'เกมกำลังส่งผล (ยังไม่กดส่ง)' : checkin.details.source === 'auto' ? 'เกมส่งผลเอง' : 'นักเรียนกรอกเอง'}</dd>
                 <dt>บทเรียนที่ผ่าน</dt><dd>{checkin.details.lessons?.length ? checkin.details.lessons.map((id) => GAME_LESSON_NAME[id] || id).join(', ') : '-'}</dd>
-                <dt>สมการที่แก้</dt><dd className="mono">{checkin.details.equation} ได้ x = {checkin.details.x} <Check size={14} /></dd>
+                {checkin.details.equation && <><dt>สมการที่แก้</dt><dd className="mono">{checkin.details.equation} ได้ x = {checkin.details.x} <Check size={14} /></dd></>}
                 <dt>ผึ้งเร่งรีบ</dt><dd>{checkin.details.timed ?? '-'}{checkin.details.timed != null && ' ข้อ'}</dd>
-                <dt>ยังไม่มั่นใจ</dt><dd>{UNSURE_NAME[checkin.details.unsure] || '-'}</dd>
+                {checkin.details.kind === 'game' && <><dt>ยังไม่มั่นใจ</dt><dd>{UNSURE_NAME[checkin.details.unsure] || '-'}</dd></>}
               </>
             ) : checkin.details?.kind === 'exit' ? (
               <>

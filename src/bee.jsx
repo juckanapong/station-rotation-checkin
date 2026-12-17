@@ -1,6 +1,7 @@
 // กราฟิกธีม Bee Math ที่ใช้ร่วมกันระหว่างหน้าครูและจอห้องเรียน
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { BEE, expectedStation } from './config'
+import QRCode from 'qrcode'
+import { BEE, expectedStation, checkinUrl } from './config'
 
 export function BeeLogo({ size = 34 }) {
   return (
@@ -130,4 +131,22 @@ export function useDialog(onClose) {
     return () => { document.removeEventListener('keydown', onKey); prev?.focus?.() }
   }, [])
   return ref
+}
+
+// QR เช็คอินของรอบนี้ (มีรหัสอยู่ในลิงก์) · เปลี่ยนเองเมื่อรหัสเปลี่ยน · สีเข้มบนพื้นขาวให้กล้องอ่านง่าย
+export function CodeQr({ stationId, code, className = '' }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    if (!code) { setSrc(null); return }
+    let live = true
+    QRCode.toDataURL(checkinUrl(stationId, code), { width: 640, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#1e1a12', light: '#ffffff' } })
+      .then((u) => { if (live) setSrc(u) })
+    return () => { live = false }
+  }, [stationId, code])
+  if (!code) return null
+  return (
+    <span className={'code-qr ' + className}>
+      {src ? <img src={src} alt={`QR เช็คอิน Station ${stationId} รอบนี้`} /> : <i aria-hidden="true" />}
+    </span>
+  )
 }

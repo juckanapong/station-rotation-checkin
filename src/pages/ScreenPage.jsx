@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
-import { BeeLogo, StationHex, RoundMarks, Hex, Digits } from '../bee.jsx'
+import { BeeLogo, StationHex, RoundMarks, Hex, Digits, CodeQr } from '../bee.jsx'
 
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
@@ -95,7 +95,7 @@ export default function ScreenPage() {
           <h1 className="sc-h1">รอบที่ {round} จาก 3</h1>
           <RoundMarks round={round} pct={pct} className="sc-marks" />
         </div>
-        <span className="sc-hint">สแกน QR ที่สถานี แล้วกรอกรหัส 4 หลัก</span>
+        <span className="sc-hint">สแกน QR ของสถานีตัวเอง เข้าได้ทันที</span>
       </div>
 
       <div className="sc-mid">
@@ -132,7 +132,10 @@ export default function ScreenPage() {
                 <span className="sc-st-tag mono"><StationHex color={BEE[st].color} size={34} />S{st}</span>
                 <span className="sc-st-group kanit">กลุ่ม {g}</span>
               </div>
-              <div className="sc-code mono" key={code || 'none'}>{code || '----'}</div>
+              <div className="sc-codeqr">
+                <CodeQr stationId={st} code={code} className="sc-qr" />
+                <div className="sc-code mono" key={code || 'none'}>{code || '----'}</div>
+              </div>
               <div className="sc-dots" aria-label={`กลุ่ม ${g} เข้าแล้ว ${inCount} จาก ${members.length} คน`}>
                 {members.map((m) => {
                   const c = d.checkins.find((x) => x.student_id === m.id && x.station_id === st)

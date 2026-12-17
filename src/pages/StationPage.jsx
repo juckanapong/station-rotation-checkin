@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, UNSURE, BAR_UNSURE } from '../config'
+import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { useLocal, useNow } from '../hooks'
 import { BeeLogo, StationHex, Check, Digits, Skeleton } from '../bee.jsx'
@@ -16,6 +16,16 @@ export default function StationPage() {
   const [offset, setOffset] = useState(0) // server time − client time
   const [loadErr, setLoadErr] = useState('')
   const now = useNow()
+  // สแกน QR ที่เปลี่ยนทุกรอบ (#/station/2?c=1234): จำรหัสไว้ของสถานีนี้ แล้วลบออกจากแถบที่อยู่ กันใช้ซ้ำรอบหน้า
+  const [params, setParams] = useSearchParams()
+  const [scan, setScan] = useState(null) // { st, code }
+  useEffect(() => {
+    const c = params.get('c')
+    if (c === null) return
+    if (/^\d{4}$/.test(c)) setScan({ st: stationId, code: c })
+    setParams({}, { replace: true })
+  }, [params, setParams, stationId])
+  const scanned = scan?.st === stationId ? scan.code : null
 
   const load = useCallback(async () => {
     const get = () => supabase.rpc('student_context', { p_student_id: studentId })
@@ -100,6 +110,8 @@ export default function StationPage() {
             stationId={stationId}
             student={student}
             reload={load}
+            scanned={scanned}
+            onScanUsed={() => setScan(null)}
             onChangeStudent={() => setStudentId(null)}
           />
         )}
@@ -152,7 +164,7 @@ function PickStudent({ students, onPick, stationId, round }) {
   )
 }
 
-function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent }) {
+function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScanUsed, onChangeStudent }) {
   const session = ctx.session
   const sessionKey = `src_ci_${session?.id}_${stationId}_${student.id}`
   const [local, setLocal] = useLocal(sessionKey, null) // { checkin_id, code }
@@ -238,11 +250,11 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
           <p className="muted">หน้านี้จะเปลี่ยนเป็นช่องกรอกรหัสเองเมื่อเริ่มรอบใหม่</p>
         </section>
       ) : !hasCheckin ? (
-        <CheckIn stationId={stationId} student={student} onDone={(r) => { setLocal(r); reload() }} />
+        <CheckIn stationId={stationId} student={student} scanned={scanned} onScanUsed={onScanUsed} onDone={(r) => { setLocal(r); reload() }} />
       ) : station?.evidence_kind === 'exit_ticket' ? (
         <ExitTicket ctx={ctx} station={station} mine={mine} student={student} local={local} onDone={reload} />
       ) : station?.evidence_kind === 'game' ? (
-        <GameEvidence station={station} student={student} local={local} onDone={reload} />
+        <GameEvidence station={station} student={student} local={local} mine={mine} onDone={reload} />
       ) : (
         <Evidence station={station} student={student} local={local} onDone={reload} />
       )}
@@ -252,27 +264,43 @@ function StudentFlow({ ctx, station, stationId, student, reload, onChangeStudent
 
 const buzz = (ms) => { try { navigator.vibrate?.(ms) } catch {} }
 
-function CheckIn({ stationId, student, onDone }) {
+function CheckIn({ stationId, student, scanned, onScanUsed, onDone }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [shake, setShake] = useState(0) // เปลี่ยนค่าเพื่อเล่นอนิเมชันสั่นซ้ำ
   const [focus, setFocus] = useState(false)
-  async function submit(e) {
-    e.preventDefault()
+  async function send(c) {
     setBusy(true); setErr('')
     const { data, error } = await supabase.rpc('student_check_in', {
-      p_student_id: student.id, p_station_id: stationId, p_code: code,
+      p_student_id: student.id, p_station_id: stationId, p_code: c,
     })
     setBusy(false)
-    if (error) { setShake((n) => n + 1); buzz([60, 40, 60]); return setErr(errMsg(error)) }
+    if (error) { setShake((n) => n + 1); buzz([60, 40, 60]); setErr(errMsg(error)); return false }
     buzz(30)
-    onDone({ checkin_id: data.checkin_id, code: code.trim() })
+    onDone({ checkin_id: data.checkin_id, code: c.trim() })
+    return true
+  }
+  function submit(e) { e.preventDefault(); send(code) }
+  // สแกน QR ที่มีรหัสของรอบนี้: กดยืนยันครั้งเดียว · รหัสใช้ไม่ได้ (เช่น QR ของรอบก่อน) → กลับไปพิมพ์รหัสเอง
+  async function confirmScan() {
+    const ok = await send(scanned)
+    if (!ok) { onScanUsed(); setErr((m) => `${m} สแกน QR ใหม่ที่จอ หรือพิมพ์รหัสด้านล่าง`) }
+  }
+  if (scanned) {
+    return (
+      <section className="card scan-ok">
+        <p className="ok-chip"><Check size={14} />สแกน QR ของ Station {stationId} แล้ว</p>
+        <h2>เข้าสถานีในชื่อ {student.name}?</h2>
+        <p className="muted">กลุ่ม {student.group_no} · เลขที่ {student.number}</p>
+        <button className="btn primary block" onClick={confirmScan} disabled={busy}>{busy ? 'กำลังเช็คอิน…' : 'ใช่ฉันเอง เข้าสถานี'}</button>
+      </section>
+    )
   }
   return (
     <form className="card" onSubmit={submit}>
       <h2>เช็คอินเข้าสถานี</h2>
-      <p className="muted">กรอกรหัส 4 หลักที่ติดอยู่ที่สถานี</p>
+      <p className="muted">สแกน QR บนจอ หรือกรอกรหัส 4 หลักที่จอ</p>
       <div className={'code-cells' + (shake ? ' shake' : '') + (focus ? ' focus' : '')} key={shake}>
         <input
           className="code-input" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoComplete="one-time-code"
@@ -330,10 +358,108 @@ function Evidence({ station, student, local, onDone }) {
   )
 }
 
-// Station 2: นักเรียนบอกว่าได้เรียนอะไรจากเกม 4 ข้อ ระบบตรวจสมการด้วยการแทนค่าทันที
+// Station 2: เกม Bee Math ส่งผลเข้าระบบเอง (supabase/migrate_game_link.sql)
+// ปุ่มเปิดเกมแนบ token ของการเช็คอินนี้ไป เกมรายงานทุกครั้งที่จบบทเรียน/ผึ้งเร่งรีบ หน้านี้ดึงผลมาทุก 5 วินาที
+// ถึงเกณฑ์แล้วนักเรียนเลือกเรื่องที่ยังไม่มั่นใจ 1 ข้อแล้วส่ง · เกมส่งผลไม่ได้ (เช่น ฐานข้อมูลยังไม่ได้อัปเดต) ใช้แบบฟอร์มกรอกเอง
+function GameEvidence({ station, student, local, mine, onDone }) {
+  const [token, setToken] = useLocal(`src_gtok_${local.checkin_id}`, null)
+  const [linkErr, setLinkErr] = useState(false)
+  const [manual, setManual] = useState(false)
+  const [unsure, setUnsure] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (token) return
+    supabase.rpc('student_game_link', { p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code })
+      .then(({ data, error }) => { if (error || !data?.token) setLinkErr(true); else setToken(data.token) })
+  }, [token, local, student.id, setToken])
+
+  if (manual || linkErr) {
+    return <GameManual station={station} student={student} local={local} onDone={onDone}
+      note={linkErr ? 'ระบบยังเชื่อมกับเกมไม่ได้ กรอกหลักฐานเองด้านล่าง' : null}
+      onBack={linkErr ? null : () => setManual(false)} />
+  }
+
+  const rules = station?.rules || {}
+  const minL = rules.min_lessons ?? 2
+  const minT = rules.min_timed ?? 8
+  const base = rules.game_url || GAME_URL
+  const url = token ? `${base}${base.includes('?') ? '&' : '?'}station=${encodeURIComponent(token)}` : base
+  const live = mine?.details?.kind === 'game_live' ? mine.details : {}
+  const lessons = live.lessons || []
+  const timed = live.timed ?? 0
+  const heard = (live.reports || 0) > 0
+  const lessonsOk = lessons.length >= minL
+  const timedOk = timed >= minT
+  const playOk = lessonsOk || timedOk
+  const lastLesson = lessons.length ? GAME_LESSON_NAME[lessons[lessons.length - 1]] : null
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!playOk || !unsure) return
+    setBusy(true); setErr('')
+    const { error } = await supabase.rpc('student_submit_game_auto', {
+      p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code, p_unsure: unsure,
+    })
+    setBusy(false)
+    if (error) return setErr(errMsg(error))
+    buzz(30)
+    onDone()
+  }
+
+  return (
+    <form className="card game-auto" onSubmit={submit}>
+      <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
+      <h2>เล่นเกมได้เลย</h2>
+      <p className="muted">ระบบดูความคืบหน้าจากเกมให้เอง ไม่ต้องกรอกอะไร เล่นจบแต่ละบทแล้วกลับมาดูหน้านี้</p>
+      <a className={'btn primary block game-open' + (token ? '' : ' wait')} href={url} target="_blank" rel="noopener noreferrer"
+        aria-disabled={!token} onClick={(e) => { if (!token) e.preventDefault() }}>
+        {token ? 'เปิดเกม Bee Math' : 'กำลังเตรียมลิงก์เกม…'}
+      </a>
+
+      <h3 className="ga-h">ภารกิจสถานีนี้</h3>
+      <ul className="ga-missions" aria-live="polite">
+        <li className={lessonsOk ? 'met' : ''}>
+          <span className="ga-hex" aria-hidden="true">{lessonsOk && <Check size={16} />}</span>
+          <span className="ga-txt"><b>ผ่านบทเรียนในเกม {minL} บท</b>
+            <small>{lastLesson ? `ล่าสุด: ${lastLesson}` : 'ยังไม่มีบทที่ผ่าน'}</small></span>
+          <span className="ga-n mono">{Math.min(lessons.length, minL)}/{minL}</span>
+        </li>
+        <li className={timedOk ? 'met' : ''}>
+          <span className="ga-hex" aria-hidden="true">{timedOk && <Check size={16} />}</span>
+          <span className="ga-txt"><b>หรือ ผึ้งเร่งรีบ ถูก {minT} ข้อ</b>
+            <small>{timed ? `ดีที่สุดตอนนี้ ${timed} ข้อ` : 'อยู่ในแท็บฝึกฝนของเกม'}</small></span>
+          <span className="ga-n mono">{Math.min(timed, minT)}/{minT}</span>
+        </li>
+      </ul>
+      {!heard && token && <p className="muted ga-wait">ยังไม่ได้รับผลจากเกม ต้องเปิดเกมจากปุ่มด้านบนเท่านั้น ระบบจึงรู้ว่าเป็นของเรา</p>}
+
+      {playOk && (
+        <fieldset className="gq ga-unsure">
+          <legend>ตอนนี้ยังไม่มั่นใจเรื่องไหน</legend>
+          <div className="gl-chips">
+            {UNSURE.map(([id, name]) => (
+              <label key={id} className={'gl-chip radio' + (unsure === id ? ' on' : '')}>
+                <input type="radio" name="unsure" checked={unsure === id} onChange={() => { setErr(''); setUnsure(id) }} />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
+      {err && <div className="alert" role="alert">{err}</div>}
+      {playOk && <button className="btn primary block" disabled={busy || !unsure}>{busy ? 'กำลังส่ง…' : 'ส่งและผ่านสถานี'}</button>}
+      <button type="button" className="link ga-manual" onClick={() => setManual(true)}>เกมไม่ส่งผลมา? กรอกหลักฐานเอง</button>
+    </form>
+  )
+}
+
+// แบบฟอร์มกรอกเอง (ใช้เมื่อเกมส่งผลไม่ได้): บอกว่าได้เรียนอะไรจากเกม 4 ข้อ ระบบตรวจสมการด้วยการแทนค่าทันที
 // เกณฑ์ผ่าน (ตรวจซ้ำที่เซิร์ฟเวอร์): สมการถูก และ (ผ่านบทเรียน >= min_lessons หรือ ผึ้งเร่งรีบ >= min_timed)
 const EMPTY_GAME = { lessons: [], eq: '', x: '', timed: '', unsure: '' }
-function GameEvidence({ station, student, local, onDone }) {
+function GameManual({ station, student, local, onDone, note, onBack }) {
   const rules = station?.rules || {}
   const minL = rules.min_lessons ?? 2
   const minT = rules.min_timed ?? 8
@@ -377,6 +503,8 @@ function GameEvidence({ station, student, local, onDone }) {
 
   return (
     <>
+      {note && <div className="alert warn">{note}</div>}
+      {onBack && <button type="button" className="link ga-manual" onClick={onBack}>กลับไปใช้ผลจากเกม</button>}
       <section className="card game-intro">
         <h2>ที่สถานีนี้ ฉันจะ…</h2>
         <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>

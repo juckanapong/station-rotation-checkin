@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
-import { BeeLogo, StationHex, Digits } from '../bee.jsx'
+import { BeeLogo, StationHex, Digits, CodeQr } from '../bee.jsx'
 
 // จอแสดงรหัสของสถานี (เปิดบนแท็บเล็ต/โน้ตบุ๊กของครูที่วางไว้ที่สถานี ต้องล็อกอินครู)
 export default function DisplayPage() {
@@ -70,7 +70,13 @@ export default function DisplayPage() {
       {running ? (
         <>
           <div className="dsp-group kanit">กลุ่ม {group} อยู่ที่นี่</div>
-          <div className="dsp-code mono">{code || '----'}</div>
+          <div className="dsp-codeqr">
+            <CodeQr stationId={id} code={code} className="dsp-qr" />
+            <div className="dsp-code-col">
+              <span className="dsp-qr-lbl">สแกนเพื่อเข้าสถานี หรือพิมพ์รหัส</span>
+              <div className="dsp-code mono">{code || '----'}</div>
+            </div>
+          </div>
           <div className="dsp-timer">
             <b className={'mono' + (timeUp ? ' over' : '')}>{endsAt ? <Digits text={fmtClock(endsAt - now)} /> : ''}</b>
             <div className="dsp-track"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>

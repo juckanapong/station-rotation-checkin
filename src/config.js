@@ -19,6 +19,10 @@ export const expectedStation = (g, r) => ((g - 1 + r - 1) % 3) + 1
 // สถานี s ของกลุ่ม g อยู่ในรอบที่เท่าไร
 export const roundFor = (g, s) => ((s - g + 3) % 3) + 1
 
+// ลิงก์ใน QR ที่เปลี่ยนทุกรอบ: สแกนแล้วเข้าสถานีพร้อมรหัสของรอบนั้น ไม่ต้องพิมพ์ (ใช้ใน DisplayPage และ ScreenPage)
+export const checkinUrl = (stationId, code) =>
+  `${window.location.href.split('#')[0]}#/station/${stationId}${code ? `?c=${encodeURIComponent(code)}` : ''}`
+
 export const ALERT_AFTER_MIN = 3 // แจ้งเตือนเมื่อยังไม่เช็คอินหลังเริ่มรอบกี่นาที
 
 // นับถอยหลังถึง 00:00 แล้วหยุด (ไม่นับเวลาเกิน)
