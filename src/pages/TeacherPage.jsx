@@ -5,6 +5,7 @@ import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNS
 import { useNow, useLocal } from '../hooks'
 import { teacherNeeds } from '../needs'
 import { sessionSummary, summaryText } from '../summary'
+import { stationTable, groupAtS1 } from '../table1'
 import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
@@ -160,6 +161,7 @@ function Dashboard({ email }) {
           <div className="b-brand"><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
           <nav className="b-nav" aria-label="เมนูครู">
             <button className={tab === 'dash' ? 'on' : ''} onClick={() => setTab('dash')}>Dashboard</button>
+            <button className={tab === 'table1' ? 'on' : ''} onClick={() => setTab('table1')}>โต๊ะ S1</button>
             <button className={tab === 'summary' ? 'on' : ''} onClick={() => setTab('summary')}>สรุปหลังคาบ</button>
             <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>รายชื่อนักเรียน</button>
             <Link to="/qr">QR Code</Link>
@@ -179,6 +181,7 @@ function Dashboard({ email }) {
         {!d ? <Skeleton className="panel" rows={[40, 90, 75, 60]} label="กำลังโหลดข้อมูล" />
           : tab === 'dash' ? <DashView d={d} reload={reload} toast={toast} />
           : tab === 'summary' ? <SummaryView d={d} toast={toast} />
+          : tab === 'table1' ? <TableView d={d} reload={reload} toast={toast} />
           : <StudentsView students={d.students} reload={reload} />}
       </main>
       {toastNode}
@@ -857,6 +860,122 @@ function NeedsPanel({ sessionId, items, total, onOpen }) {
 
 // ---------------------------------------------------------------------
 // สรุปหลังคาบ: ใครต้องตามต่อ และคาบหน้าควรสอนซ่อมเรื่องอะไรให้ใคร
+// ---------------------------------------------------------------------
+// โต๊ะ S1: ครูยืนนำอภิปรายที่ Station 1 เปิดบนมือถือ เห็นเฉพาะกลุ่มตรงหน้า
+
+const ROW_STATE = { none: 'ยังไม่เช็คอิน', in: 'กำลังทำ', passed: 'ส่งแล้ว', approved: 'ครูอนุมัติ' }
+
+function TableView({ d, reload, toast }) {
+  const { session, students, checkins, codes, questions, answers } = d
+  const now = useNow()
+  const running = session?.status === 'running'
+  const round = session?.current_round || 0
+  const atTable = groupAtS1(round, running)
+  const [pick, setPick] = useState(null)
+  const group = pick || atTable || 1
+  const [detail, setDetail] = useState(null)
+  const t = useMemo(() => stationTable({ students, checkins, group }), [students, checkins, group])
+
+  if (!session) return <section className="panel"><h1 className="b-h1">โต๊ะ S1</h1><p className="muted">ยังไม่มีคาบเรียน เริ่มคาบจากหน้า Dashboard ก่อน</p></section>
+
+  const minutes = session.round_minutes || 15
+  const startMs = session.round_started_at ? new Date(session.round_started_at).getTime() : null
+  const remaining = running && startMs ? Math.max(0, startMs + minutes * 60000 - now) : null
+  const code = codes.find((k) => k.station_id === 1 && k.round === round)?.code
+  const isNow = group === atTable
+  const byKey = Object.fromEntries(checkins.map((c) => [`${c.student_id}-${c.station_id}`, c]))
+
+  return (
+    <div className="b-sum b-t1" style={stVars(1)}>
+      <section className="b-t1-hero">
+        <div>
+          <span className="lbl">{isNow ? `รอบที่ ${round} · กลุ่มที่อยู่ที่โต๊ะตอนนี้` : atTable ? `ตอนนี้กลุ่ม ${atTable} อยู่ที่โต๊ะ · กำลังดูกลุ่ม ${group}` : `ดูย้อนหลัง · กลุ่ม ${group}`}</span>
+          <h1 className="b-h1"><StationHex color={BEE[1].color} size={30} id={1} /> กลุ่ม {group} ที่ S1</h1>
+          <p className={'b-finding' + (t.passed < t.total ? ' warn' : '')}>
+            ส่งแล้ว <b className="mono">{t.passed}</b> จาก <b className="mono">{t.total}</b> คน
+            {t.inside ? ` · กำลังทำ ${t.inside}` : ''}{t.none ? ` · ยังไม่เช็คอิน ${t.none}` : ''}
+          </p>
+        </div>
+        {isNow && (
+          <div className="b-t1-clock">
+            {remaining !== null && <div><small>เหลือเวลา</small><b className="mono">{fmtClock(remaining)}</b></div>}
+            {code && <div><small>รหัส S1 รอบนี้</small><b className="mono">{code}</b></div>}
+          </div>
+        )}
+      </section>
+
+      <div className="b-t1-groups" role="group" aria-label="เลือกกลุ่ม">
+        {[1, 2, 3].map((g) => (
+          <button key={g} className={'gl-chip' + (g === group ? ' on' : '')} aria-pressed={g === group} onClick={() => setPick(g === atTable ? null : g)}>
+            กลุ่ม {g}{g === atTable ? ' · ตอนนี้' : ''}
+          </button>
+        ))}
+      </div>
+
+      <div className="b-sum-grid">
+        <section className="panel">
+          <div className="b-panel-head"><h2>สมาชิก</h2><span className="lbl">แตะชื่อเพื่อดูหรืออนุมัติ</span></div>
+          <ul className="b-sum-list b-t1-rows">
+            {t.rows.map((r) => (
+              <li key={r.student.id}>
+                <button className="b-t1-row" onClick={() => setDetail({ student: r.student, stationId: 1 })}>
+                  <span className="b-sum-who"><span className="mono muted">{r.student.number}</span> {r.student.name}</span>
+                  <span className={'b-sum-tag ' + (r.state === 'none' ? 'none' : '')}>{ROW_STATE[r.state]}</span>
+                  {r.bal && <span className="b-t1-eq mono">{r.bal.equation} <small>x = {r.bal.x}</small></span>}
+                  {r.evidence && <span className="b-t1-eq">{r.evidence}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="panel">
+          <div className="b-panel-head"><h2>ถามกลุ่มนี้ต่อ</h2><span className="lbl">{t.fromGroup ? 'จากเรื่องที่กลุ่มบอกว่ายังไม่มั่นใจ' : 'ยังไม่มีใครส่ง เริ่มจากคำถามพื้นฐาน'}</span></div>
+          <ul className="b-sum-list">
+            {t.prompts.map((u) => (
+              <li key={u.id} className="b-sum-topic">
+                {t.fromGroup && <span className="b-sum-n mono">{u.who.length}</span>}
+                <span className="b-sum-txt">
+                  <b>{u.name}</b>
+                  {u.who.length > 0 && <small>{u.who.map((s) => s.name).join(', ')}</small>}
+                  {u.prompts.map((q) => <span key={q}>“{q}”</span>)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <section className="panel">
+        <div className="b-panel-head"><h2>สมการที่กลุ่มเขียน</h2><span className="lbl">ชวนเทียบกัน: ตาชั่งเดียวกันเขียนได้หลายแบบไหม</span></div>
+        {t.equations.length > 1 && (
+          <p className="b-sum-note">
+            {new Set(t.equations.map((e) => String(e.x).trim())).size === 1
+              ? `เขียนต่างกัน ${t.equations.length} แบบ แต่ได้ x = ${t.equations[0].x} เหมือนกัน ลองถามว่าทำไมสมการทุกแบบนี้บอกตาชั่งเดียวกัน`
+              : `เขียนได้ ${t.equations.length} แบบ และได้ค่า x ไม่เท่ากัน ลองให้แต่ละคนแทนค่า x ของเพื่อนลงในสมการของตัวเอง`}
+          </p>
+        )}
+        {t.equations.length === 0 ? <p className="muted">ยังไม่มีใครส่งสมการจากตาชั่ง</p> : (
+          <ul className="b-sum-list">
+            {t.equations.map((e) => (
+              <li key={e.eq} className="b-t1-eqrow">
+                <span className="b-t1-big mono">{e.eq} <small>x = {e.x}</small></span>
+                <span className="muted small">{e.who.map((s) => s.name).join(', ')}</span>
+                {e.steps.map((st) => <span key={st.student.id} className="b-t1-step"><b>{st.student.name}:</b> {st.text}</span>)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {detail && (
+        <Detail detail={detail} session={session} checkin={byKey[`${detail.student.id}-1`]}
+          answers={answers} questions={questions} onClose={() => setDetail(null)} reload={reload} toast={toast} />
+      )}
+    </div>
+  )
+}
+
 function SummaryView({ d, toast }) {
   const { session, students, checkins, questions, answers } = d
   const sum = useMemo(() => sessionSummary({ students, checkins, questions, answers, session }), [students, checkins, questions, answers, session])
