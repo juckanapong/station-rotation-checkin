@@ -7,6 +7,7 @@ import { teacherNeeds } from '../needs'
 import { sessionSummary, summaryText } from '../summary'
 import { stationTable, groupAtS1 } from '../table1'
 import { checkDb, REPAIR_FILE } from '../health'
+import { parseRoster, rosterReady } from '../roster'
 import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
@@ -181,7 +182,7 @@ function Dashboard({ email }) {
         {err && <div className="alert">{err}</div>}
         {d && <DbHealth d={d} reload={reload} />}
         {!d ? <Skeleton className="panel" rows={[40, 90, 75, 60]} label="กำลังโหลดข้อมูล" />
-          : tab === 'dash' ? <DashView d={d} reload={reload} toast={toast} />
+          : tab === 'dash' ? <DashView d={d} reload={reload} toast={toast} onRoster={() => setTab('students')} />
           : tab === 'summary' ? <SummaryView d={d} toast={toast} />
           : tab === 'table1' ? <TableView d={d} reload={reload} toast={toast} />
           : <StudentsView students={d.students} reload={reload} />}
@@ -219,7 +220,20 @@ function DbHealth({ d, reload }) {
   )
 }
 
-function DashView({ d, reload, toast }) {
+// ก่อนเริ่มคาบ: รายชื่อพร้อมไหม
+function Ready({ students, onRoster }) {
+  const r = rosterReady(students)
+  if (r.ok) return <p className="b-ready ok"><Check size={16} /> รายชื่อพร้อม {r.total} คน · กลุ่ม 1–3: {r.sizes.join(' / ')} คน</p>
+  return (
+    <div className="b-ready">
+      <b>ก่อนเริ่มคาบ</b>
+      <ul>{r.issues.map((t) => <li key={t}>{t}</li>)}</ul>
+      <button className="btn small" onClick={onRoster}>แก้รายชื่อนักเรียน</button>
+    </div>
+  )
+}
+
+function DashView({ d, reload, toast, onRoster }) {
   const { session, students, stations, checkins, codes, questions, answers } = d
   const now = useNow()
   const [busy, setBusy] = useState(false)
@@ -404,6 +418,7 @@ function DashView({ d, reload, toast }) {
             <button className="btn ghost" onClick={exportCsv} disabled={!session}>ดาวน์โหลด CSV</button>
           </div>
           {msg && <div className="alert" role="alert">{msg}</div>}
+          {!running && round === 0 && <Ready students={students} onRoster={onRoster} />}
         </div>
 
         <div className="panel b-map">
@@ -758,21 +773,24 @@ function StudentsView({ students, reload }) {
     const { error } = await supabase.from('students').delete().eq('id', s.id)
     if (error) setMsg(errMsg(error)); else reload()
   }
+  const [confirmReplace, setConfirmReplace] = useState(false)
+  const nextNo = Math.max(0, ...students.map((s) => s.number || 0)) + 1
+  const sizesNow = [1, 2, 3].map((g) => students.filter((s) => s.active && s.group_no === g).length)
+  const parse = (replace) => parseRoster(bulk, replace ? 1 : nextNo, replace || !students.length ? null : sizesNow)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const preview = useMemo(() => (bulk.trim() ? parse(confirmReplace) : null), [bulk, students, confirmReplace])
   async function importBulk(replace) {
-    const rows = bulk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
-      const p = l.split(/\t|,/).map((x) => x.trim())
-      return { number: Number(p[0]), name: p[1], group_no: Number(p[2]) }
-    })
-    const bad = rows.find((r) => !r.number || !r.name || ![1, 2, 3].includes(r.group_no))
-    if (!rows.length || bad) { setMsg('รูปแบบไม่ถูกต้อง ต้องเป็น เลขที่,ชื่อ,กลุ่ม (กลุ่ม 1–3) บรรทัดละ 1 คน'); return }
+    const p = parse(replace)
+    if (!p.rows.length || p.errors.length) { setMsg(p.errors[0] || 'ยังไม่มีรายชื่อ'); return }
+    if (replace && !confirmReplace) { setConfirmReplace(true); return }
     setBusy(true); setMsg('')
     if (replace) {
       const del = await supabase.from('students').delete().gte('id', 0)
-      if (del.error) { setBusy(false); setMsg(errMsg(del.error)); return }
+      if (del.error) { setBusy(false); setConfirmReplace(false); setMsg(errMsg(del.error)); return }
     }
-    const { error } = await supabase.from('students').insert(rows)
-    setBusy(false)
-    if (error) setMsg(errMsg(error)); else { setBulk(''); setMsg(`เพิ่ม ${rows.length} คนแล้ว`); reload() }
+    const { error } = await supabase.from('students').insert(p.rows)
+    setBusy(false); setConfirmReplace(false)
+    if (error) setMsg(errMsg(error)); else { setBulk(''); setMsg(`เพิ่ม ${p.rows.length} คนแล้ว · กลุ่ม 1–3: ${p.sizes.join(' / ')} คน`); reload() }
   }
 
   return (
@@ -791,11 +809,25 @@ function StudentsView({ students, reload }) {
       <div className="b-side">
         <div className="panel">
           <h2>เพิ่มหลายคนพร้อมกัน</h2>
-          <p className="muted small">วางรายชื่อบรรทัดละ 1 คน รูปแบบ <code>เลขที่,ชื่อ,กลุ่ม</code> (คัดลอกจาก Excel ได้)</p>
-          <textarea rows={10} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={'1,ด.ช.สมชาย ใจดี,1\n2,ด.ญ.สมหญิง รักเรียน,1'} />
+          <p className="muted small">วางรายชื่อบรรทัดละ 1 คน (คัดลอกจาก Excel, Sheets หรือ LINE ได้) ใส่แค่ชื่อก็ได้ ระบบเรียงเลขที่และแบ่ง 3 กลุ่มให้เอง หรือใส่ <code>เลขที่,ชื่อ,กลุ่ม</code> เพื่อกำหนดเอง</p>
+          <textarea rows={10} value={bulk} onChange={(e) => { setBulk(e.target.value); setConfirmReplace(false) }} aria-label="รายชื่อที่จะเพิ่ม" placeholder={'ด.ช.สมชาย ใจดี\nด.ญ.สมหญิง รักเรียน\n\nหรือ 1,ด.ช.สมชาย ใจดี,1'} />
+          {preview && (preview.errors.length
+            ? <div className="alert" role="alert">{preview.errors.join(' · ')}</div>
+            : <div className="b-preview">
+                <p><b>{preview.rows.length} คน</b> · {preview.fill ? 'เพิ่มเข้า' : ''}กลุ่ม 1–3: {preview.sizes.join(' / ')} คน{preview.fill ? ' (เติมกลุ่มที่คนน้อยก่อน)' : preview.auto ? ' (แบ่งกลุ่มให้ตามเลขที่)' : ''}</p>
+                <ol>{preview.rows.slice(0, 6).map((r) => <li key={r.number}><span className="mono">{r.number}</span> {r.name} <small>กลุ่ม {r.group_no}</small></li>)}</ol>
+                {preview.rows.length > 6 && <p className="muted small">และอีก {preview.rows.length - 6} คน</p>}
+              </div>)}
           <div className="actions">
-            <button className="btn primary" disabled={busy || !bulk.trim()} onClick={() => importBulk(false)}>เพิ่มต่อท้าย</button>
-            <button className="btn danger" disabled={busy || !bulk.trim()} onClick={() => importBulk(true)}>แทนที่รายชื่อทั้งหมด</button>
+            <button className="btn primary" disabled={busy || !preview || preview.errors.length > 0} onClick={() => importBulk(false)}>เพิ่มต่อท้าย</button>
+            {confirmReplace ? (
+              <>
+                <button className="btn danger" disabled={busy} onClick={() => importBulk(true)}>ยืนยัน ลบรายชื่อเดิม {students.length} คน</button>
+                <button className="btn" onClick={() => setConfirmReplace(false)}>ยกเลิก</button>
+              </>
+            ) : (
+              <button className="btn danger" disabled={busy || !preview || preview.errors.length > 0} onClick={() => importBulk(true)}>แทนที่รายชื่อทั้งหมด</button>
+            )}
           </div>
           <p className="muted small">"แทนที่ทั้งหมด" จะลบรายชื่อเดิมและผลเช็คอินของรายชื่อเดิมด้วย</p>
           {msg && <div className="alert info">{msg}</div>}
