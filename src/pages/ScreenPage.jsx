@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
+import { beeLine } from '../commentary'
 import { BeeLogo, Bee, StationHex, RoundMarks, Digits, CodeQr, Hive, hiveCount } from '../bee.jsx'
 
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
@@ -155,6 +156,12 @@ export default function ScreenPage() {
   }
 
   const groupAt = (st, r) => [1, 2, 3].find((g) => expectedStation(g, r) === st)
+  // น้องผึ้งพากย์สด: เลือกท่าทางและคำพูดจากสถานการณ์ตอนนี้
+  const notIn = d.students.filter((m) => !d.checkins.some((c) => c.student_id === m.id && c.station_id === expectedStation(m.group_no, round))).length
+  const last = feed[0]
+  const freshPass = last && fresh.has(`${last.student_id}-${last.station_id}`)
+    ? { name: last.who.name, station: last.station_id, group: last.who.group_no, key: `${last.student_id}-${last.station_id}` } : null
+  const line = beeLine({ round, running, elapsedMs: startMs ? now - startMs : 0, remainingMs: remaining, freshPass, hives, notIn, total: d.students.length })
   const showNext = round < 3
 
   return (
@@ -216,15 +223,10 @@ export default function ScreenPage() {
         })}
       </div>
 
-      <div className="sc-feed" aria-live="polite">
-        {feed.length ? (
-          <>
-            <span className={'sc-feed-hex' + (fresh.size ? ' fresh' : '')} key={feed[0].student_id + '-' + feed[0].station_id} aria-hidden="true" />
-            <b className="kanit">{feed[0].who.name} กลุ่ม {feed[0].who.group_no} ผ่าน S{feed[0].station_id}</b>
-            <span className="sc-feed-when mono">{agoText(now - new Date(feed[0].completed_at).getTime())}</span>
-            {feed[1] && <span className="sc-feed-prev">ก่อนหน้า: {feed[1].who.name} ผ่าน S{feed[1].station_id}</span>}
-          </>
-        ) : <span className="sc-feed-prev">ใครผ่านสถานี ชื่อจะขึ้นที่นี่ และรวงของกลุ่มจะเติมน้ำผึ้ง</span>}
+      <div className="sc-feed">
+        <Bee key={line.key} mood={line.mood} size={72} quiet className="sc-feed-bee" />
+        <b className="kanit sc-say" key={'t' + line.key} aria-live="polite">{line.text}</b>
+        {last && !freshPass && <span className="sc-feed-prev">ล่าสุด: {last.who.name} ผ่าน S{last.station_id} · {agoText(now - new Date(last.completed_at).getTime())}</span>}
       </div>
 
       {party && (
