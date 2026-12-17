@@ -4,6 +4,7 @@ import { supabase, errMsg, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME } from '../config'
 import { useNow, useLocal } from '../hooks'
 import { teacherNeeds } from '../needs'
+import { sessionSummary, summaryText } from '../summary'
 import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
@@ -159,6 +160,7 @@ function Dashboard({ email }) {
           <div className="b-brand"><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
           <nav className="b-nav" aria-label="เมนูครู">
             <button className={tab === 'dash' ? 'on' : ''} onClick={() => setTab('dash')}>Dashboard</button>
+            <button className={tab === 'summary' ? 'on' : ''} onClick={() => setTab('summary')}>สรุปหลังคาบ</button>
             <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>รายชื่อนักเรียน</button>
             <Link to="/qr">QR Code</Link>
           </nav>
@@ -176,6 +178,7 @@ function Dashboard({ email }) {
         {err && <div className="alert">{err}</div>}
         {!d ? <Skeleton className="panel" rows={[40, 90, 75, 60]} label="กำลังโหลดข้อมูล" />
           : tab === 'dash' ? <DashView d={d} reload={reload} toast={toast} />
+          : tab === 'summary' ? <SummaryView d={d} toast={toast} />
           : <StudentsView students={d.students} reload={reload} />}
       </main>
       {toastNode}
@@ -825,5 +828,107 @@ function NeedsPanel({ sessionId, items, total, onOpen }) {
         {muted > 0 && <button className="link" onClick={() => setHidden({})}>แสดงที่รับทราบแล้ว ({muted})</button>}
       </div>
     </section>
+  )
+}
+
+// ---------------------------------------------------------------------
+// สรุปหลังคาบ: ใครต้องตามต่อ และคาบหน้าควรสอนซ่อมเรื่องอะไรให้ใคร
+function SummaryView({ d, toast }) {
+  const { session, students, checkins, questions, answers } = d
+  const sum = useMemo(() => sessionSummary({ students, checkins, questions, answers, session }), [students, checkins, questions, answers, session])
+  if (!session) return <section className="panel"><h1 className="b-h1">สรุปหลังคาบ</h1><p className="muted">ยังไม่มีคาบเรียน เริ่มคาบจากหน้า Dashboard ก่อน</p></section>
+  const title = `${session.title || 'Station Rotation'} · ${new Date(session.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}`
+  const running = session.status !== 'ended'
+  async function copy() {
+    try { await navigator.clipboard.writeText(summaryText(sum, title)); toast('คัดลอกสรุปแล้ว วางใน LINE หรือบันทึกหลังสอนได้เลย') }
+    catch { toast('คัดลอกไม่ได้ ลองกดพิมพ์แทน', 'warn') }
+  }
+  const pct = sum.total ? Math.round((sum.complete / sum.total) * 100) : 0
+  return (
+    <div className="b-sum">
+      <section className="b-sum-hero">
+        <div>
+          <span className="lbl">{title}{running ? ' · คาบยังไม่จบ ตัวเลขยังเปลี่ยนได้' : ''}</span>
+          <h1 className="b-h1">ผ่านครบ 3 สถานี <span className="mono">{sum.complete}</span> จาก <span className="mono">{sum.total}</span> คน</h1>
+          <p className={'b-finding' + (sum.follow.length ? ' warn' : '')}>
+            {sum.follow.length ? `ต้องตามต่อ ${sum.follow.length} คน` : 'ทุกคนผ่านครบ ไม่มีใครต้องตามต่อ'}
+            {sum.reteach.length ? ` · สอนซ่อม ${sum.reteach.length} เรื่อง` : ''}
+          </p>
+          <div className="b-track"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
+        </div>
+        <div className="b-actions no-print">
+          <button className="btn primary" onClick={copy}>คัดลอกสรุป</button>
+          <button className="btn" onClick={() => window.print()}>พิมพ์</button>
+        </div>
+      </section>
+
+      <div className="b-sum-grid">
+        <section className="panel">
+          <div className="b-panel-head"><h2>ต้องตามต่อ</h2><span className="lbl">{running ? 'นับเฉพาะสถานีที่ถึงรอบแล้ว · ' : ''}{sum.follow.length} คน</span></div>
+          {sum.follow.length === 0 ? <p className="muted">ไม่มี ทุกคนผ่านครบทั้ง 3 สถานี</p> : (
+            <ul className="b-sum-list">
+              {sum.follow.map(({ student: s, missing }) => (
+                <li key={s.id}>
+                  <span className="b-sum-who"><span className="mono muted">{s.number}</span> {s.name} <small className="muted">กลุ่ม {s.group_no}</small></span>
+                  <span className="b-sum-tags">
+                    {missing.map((m) => (
+                      <span key={m.st} className={'b-sum-tag ' + m.state} style={stVars(m.st)}>
+                        S{m.st} {m.state === 'none' ? 'ไม่ได้เข้า' : 'ยังไม่ผ่าน'}{m.note ? ` · ${m.note}` : ''}
+                      </span>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {sum.approved.length > 0 && (
+            <p className="b-sum-note">ครูอนุมัติแทน (ควรดูงานอีกครั้ง): {sum.approved.map((a) => `${a.student.name} S${a.st}`).join(', ')}</p>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="b-panel-head"><h2>สอนซ่อมคาบหน้า</h2><span className="lbl">เรียงจากคนมากไปน้อย</span></div>
+          {sum.reteach.length === 0 ? <p className="muted">ยังไม่มีเรื่องที่นักเรียนบอกว่าไม่มั่นใจ หรือข้อที่ยังตอบผิด</p> : (
+            <ul className="b-sum-list">
+              {sum.reteach.map((r) => (
+                <li key={r.id} className="b-sum-topic">
+                  <span className="b-sum-n mono">{r.who.length}</span>
+                  <span className="b-sum-txt">
+                    <b>{r.title}</b>
+                    <small>{r.from}</small>
+                    <span>{r.who.map((x) => x.name).join(', ')}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <div className="b-sum-grid">
+        <section className="panel">
+          <div className="b-panel-head"><h2>Exit Ticket รายข้อ</h2><span className="lbl">ตอบถูก (คำตอบล่าสุดของแต่ละคน)</span></div>
+          {sum.perQ.every((p) => !p.n) ? <p className="muted">ยังไม่มีคนส่ง Exit Ticket</p> : sum.perQ.map((p) => (
+            <div key={p.q.id} className="b-q">
+              <div className="b-q-top"><span><b>ข้อ {p.label}</b> {p.q.question}</span><b className="mono">{p.pct ?? '–'}%</b></div>
+              <div className={'b-bar' + (p.pct >= 70 ? ' green' : '')}><i style={{ transform: `scaleX(${(p.pct || 0) / 100})` }} /></div>
+            </div>
+          ))}
+        </section>
+        <section className="panel">
+          <div className="b-panel-head"><h2>เวลาเฉลี่ยต่อสถานี</h2><span className="lbl">นับจากเช็คอินถึงผ่าน</span></div>
+          <div className="b-sum-time">
+            {sum.time.map((t) => (
+              <div key={t.st} style={stVars(t.st)}>
+                <span className="b-st-tag mono"><StationHex color={BEE[t.st].color} id={t.st} />S{t.st}</span>
+                {t.avg === null ? <span className="muted">ยังไม่มีคนผ่าน</span> : <b className="mono">{t.avg.toFixed(1)}<small> นาที</small></b>}
+                {t.n > 0 && <small className="muted">เฉลี่ยจาก {t.n} คน</small>}
+              </div>
+            ))}
+          </div>
+          <p className="muted small" style={{ margin: '12px 0 0' }}>สถานีที่ใช้เวลาเกินรอบ ({session.round_minutes} นาที) อาจต้องลดงานหรือเพิ่มตัวช่วย</p>
+        </section>
+      </div>
+    </div>
   )
 }

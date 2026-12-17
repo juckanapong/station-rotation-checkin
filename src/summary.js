@@ -1,0 +1,80 @@
+// สรุปหลังคาบ: ใครต้องตามต่อ · กลุ่มสอนซ่อมคาบหน้า · Exit Ticket รายข้อ · เวลาเฉลี่ยต่อสถานี
+// คำนวณจากข้อมูลชุดเดียวกับ Dashboard (ไม่ต้องเพิ่มอะไรในฐานข้อมูล)
+import { UNSURE, BAR_UNSURE, roundFor } from './config'
+
+const byNumber = (a, b) => a.group_no - b.group_no || a.number - b.number
+
+// session: ถ้าคาบยังเดินอยู่ นับเฉพาะสถานีที่ถึงรอบของกลุ่มแล้ว (สถานีของรอบถัดไปยังไม่นับว่า "ไม่ได้เข้า")
+export function sessionSummary({ students, checkins, questions = [], answers = [], session = null }) {
+  const live = session && session.status !== 'ended'
+  const due = (s, st) => !live || roundFor(s.group_no, st) <= (session.current_round || 0)
+  const active = students.filter((s) => s.active).sort(byNumber)
+  const ids = new Set(active.map((s) => s.id))
+  const mine = checkins.filter((c) => ids.has(c.student_id))
+  const byKey = {}
+  mine.forEach((c) => { byKey[`${c.student_id}-${c.station_id}`] = c })
+
+  // 1) ใครยังไม่ผ่าน · ใครครูอนุมัติแทน (ควรเช็กงานอีกครั้ง)
+  const follow = [], approved = []
+  let complete = 0
+  active.forEach((s) => {
+    const missing = []
+    ;[1, 2, 3].forEach((st) => {
+      const c = byKey[`${s.id}-${st}`]
+      if (!c) { if (due(s, st)) missing.push({ st, state: 'none' }) }
+      else if (c.status !== 'passed') missing.push({ st, state: 'progress', note: c.details?.kind === 'exit' ? `Exit Ticket ${c.score ?? 0}/${c.max_score ?? '?'}` : '' })
+      else if (c.approved_by_teacher) approved.push({ student: s, st })
+    })
+    if (missing.length) follow.push({ student: s, missing })
+    if ([1, 2, 3].every((st) => byKey[`${s.id}-${st}`]?.status === 'passed')) complete++
+  })
+
+  // 2) กลุ่มสอนซ่อม: เรื่องที่บอกว่าไม่มั่นใจ (S2 เกม, S3 บาร์โมเดล) และข้อ Exit Ticket ที่ยังผิด
+  const name = (id) => active.find((s) => s.id === id)
+  const reteach = []
+  const topics = (kind, list, where) => list.forEach(([id, t]) => {
+    if (id === 'none') return
+    const who = mine.filter((c) => c.details?.kind === kind && c.details.unsure === id).map((c) => name(c.student_id)).filter(Boolean).sort(byNumber)
+    if (who.length) reteach.push({ id: `${kind}-${id}`, title: t, from: where, who })
+  })
+  topics('game', UNSURE, 'บอกเองที่ S2 เกม')
+  topics('exit', BAR_UNSURE, 'บอกเองที่ S3 บาร์โมเดล')
+
+  const exitIds = new Set(mine.filter((c) => c.station_id === 3).map((c) => c.id))
+  const ans = answers.filter((a) => exitIds.has(a.checkin_id))
+  const studentOf = Object.fromEntries(mine.map((c) => [c.id, c.student_id]))
+  const perQ = questions.map((q) => {
+    const a = ans.filter((x) => x.question_id === q.id)
+    const wrong = a.filter((x) => !x.is_correct).map((x) => name(studentOf[x.checkin_id])).filter(Boolean).sort(byNumber)
+    return { q, label: q.label ?? String(q.position), n: a.length, right: a.length - wrong.length,
+      pct: a.length ? Math.round(((a.length - wrong.length) / a.length) * 100) : null, wrong }
+  })
+  perQ.forEach((p) => {
+    if (p.wrong.length) reteach.push({ id: `q-${p.q.id}`, title: `Exit Ticket ข้อ ${p.label}`, from: p.q.hint ? `ทบทวน ${p.q.hint}` : 'ยังตอบผิดอยู่', who: p.wrong, question: p.q.question })
+  })
+  reteach.sort((a, b) => b.who.length - a.who.length)
+
+  // 3) เวลาเฉลี่ยต่อสถานี (นาที) ไม่นับที่ครูอนุมัติแทน
+  const time = [1, 2, 3].map((st) => {
+    const ms = mine.filter((c) => c.station_id === st && c.status === 'passed' && !c.approved_by_teacher && c.completed_at && c.checked_in_at)
+      .map((c) => new Date(c.completed_at) - new Date(c.checked_in_at)).filter((x) => x > 0)
+    return { st, n: ms.length, avg: ms.length ? ms.reduce((a, b) => a + b, 0) / ms.length / 60000 : null }
+  })
+
+  return { total: active.length, complete, follow, approved, reteach, perQ, time }
+}
+
+// ข้อความสั้นสำหรับคัดลอกไปวางใน LINE หรือบันทึกหลังสอน
+export function summaryText(sum, title) {
+  const L = [`สรุปคาบ ${title}`, `ผ่านครบ 3 สถานี ${sum.complete}/${sum.total} คน`]
+  if (sum.follow.length) {
+    L.push('', `ต้องตามต่อ ${sum.follow.length} คน`)
+    sum.follow.forEach(({ student: s, missing }) => L.push(`- ${s.name} (กลุ่ม ${s.group_no}): ${missing.map((m) => `S${m.st} ${m.state === 'none' ? 'ไม่ได้เข้า' : 'ยังไม่ผ่าน'}`).join(', ')}`))
+  }
+  if (sum.approved.length) L.push('', `ครูอนุมัติแทน: ${sum.approved.map((a) => `${a.student.name} S${a.st}`).join(', ')}`)
+  if (sum.reteach.length) {
+    L.push('', 'สอนซ่อมคาบหน้า')
+    sum.reteach.slice(0, 6).forEach((r) => L.push(`- ${r.title} (${r.who.length} คน · ${r.from}): ${r.who.map((s) => s.name).join(', ')}`))
+  }
+  return L.join('\n')
+}
