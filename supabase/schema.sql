@@ -1,7 +1,8 @@
 -- =====================================================================
 -- Station Rotation Check-in : Supabase schema
 -- วิธีใช้: Supabase Dashboard > SQL Editor > New query > วางทั้งไฟล์ > Run
--- (รันซ้ำได้ ไฟล์นี้จะลบตารางเดิมของระบบนี้แล้วสร้างใหม่)
+-- (รันซ้ำได้ ไฟล์นี้จะลบตารางเดิมของระบบนี้แล้วสร้างใหม่ รายชื่อนักเรียนและผลทุกคาบจะหาย)
+-- ต้องวางและรันให้ครบทั้งไฟล์ ถ้ารันไม่ครบ Station 2 จะเป็นช่องกรอกคะแนนแทนเกม ซ่อมได้ด้วย supabase/repair_all.sql
 -- =====================================================================
 
 create extension if not exists pgcrypto;
@@ -481,7 +482,7 @@ insert into public.teachers (email) values ('teacher@example.com');
 -- ===== Station 2 แบบฟอร์มเกม (เหมือนไฟล์ supabase/migrate_game_station.sql) =====
 alter table public.stations drop constraint if exists stations_evidence_kind_check;
 alter table public.stations add constraint stations_evidence_kind_check
-  check (evidence_kind in ('text', 'score', 'exit_ticket', 'game'));
+  check (evidence_kind in ('text', 'score', 'exit_ticket', 'game', 'balance'));
 alter table public.stations add column if not exists rules jsonb;
 alter table public.checkins add column if not exists details jsonb;
 
@@ -853,3 +854,316 @@ revoke all on function public.student_context(bigint) from public;
 revoke all on function public.student_submit_exit_ticket(bigint, bigint, text, jsonb, text) from public;
 grant execute on function public.student_context(bigint) to anon, authenticated;
 grant execute on function public.student_submit_exit_ticket(bigint, bigint, text, jsonb, text) to anon, authenticated;
+
+
+-- ===== (เหมือนไฟล์ supabase/migrate_game_link.sql) =====
+
+-- =====================================================================
+-- Station 2: เกม Bee Math ส่งผลเข้าระบบเอง
+-- รันใน Supabase > SQL Editor ครั้งเดียว หลัง migrate_exit_ticket_bar.sql (รันซ้ำได้ ไม่เสียข้อมูล)
+--
+-- ลำดับการทำงาน
+--   1) นักเรียนเช็คอิน Station 2 → หน้าสถานีขอ "ลิงก์เกม" (student_game_link) ได้ token ของการเช็คอินนั้น
+--   2) ปุ่ม "เปิดเกม" เปิด https://juckanapong.github.io/Bee-math/?station=<token>
+--   3) เกมจำ token ไว้ แล้วทุกครั้งที่จบบทเรียน ด่านทดสอบ วัดระดับ หรือผึ้งเร่งรีบ จะเรียก game_report
+--   4) หน้าสถานีเห็นความคืบหน้าเอง (checkins.details.kind = 'game_live') ถึงเกณฑ์แล้วนักเรียนเลือกเรื่องที่ยังไม่มั่นใจ
+--      แล้วกดส่ง (student_submit_game_auto) เซิร์ฟเวอร์ตรวจเกณฑ์จากผลที่เกมส่งมาเท่านั้น
+-- แบบฟอร์มกรอกเองเดิม (student_submit_game) ยังใช้ได้ สำหรับเครื่องที่เกมส่งผลไม่ได้
+-- เกณฑ์ผ่านใช้ค่าเดิมใน stations.rules ของแถว id 2: min_lessons, min_timed
+-- =====================================================================
+
+alter table public.checkins add column if not exists game_token uuid;
+update public.checkins set game_token = gen_random_uuid() where game_token is null;
+alter table public.checkins alter column game_token set default gen_random_uuid();
+create unique index if not exists checkins_game_token_key on public.checkins (game_token);
+
+-- หน้าสถานีขอ token สำหรับเปิดเกม (ตรวจรหัสสถานีเหมือนการส่งหลักฐาน)
+create or replace function public.student_game_link(p_checkin_id bigint, p_student_id bigint, p_code text)
+returns json language plpgsql security definer set search_path = public as $$
+declare c public.checkins; k text;
+begin
+  c := public._verify_checkin(p_checkin_id, p_student_id, p_code);
+  select evidence_kind into k from public.stations where id = c.station_id;
+  if k <> 'game' then
+    raise exception 'สถานีนี้ไม่ได้ใช้เกม';
+  end if;
+  return json_build_object('token', c.game_token);
+end;
+$$;
+
+-- เกมส่งผล 1 รอบ: p_kind = lesson | test | placement | timed
+--   lesson/test: p_node = id ด่านในเกม เช่น u1l1, u2-test (บทที่ 4 ขึ้นไปนับเป็น u4plus)
+--   timed: p_score = ข้อที่ถูกในผึ้งเร่งรีบ
+-- รับเฉพาะการเช็คอินที่ยังไม่ผ่าน และคาบยังเปิดอยู่ · เก็บเหตุการณ์ล่าสุด 30 รายการ · สูงสุด 200 ครั้งต่อการเช็คอิน
+create or replace function public.game_report(
+  p_token uuid, p_kind text, p_node text default null, p_passed boolean default false,
+  p_score int default null, p_total int default null)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  c public.checkins; d jsonb; node text; lessons jsonb; ev jsonb; n int;
+begin
+  if p_token is null or p_kind is null or not (p_kind = any(array['lesson','test','placement','timed'])) then
+    return json_build_object('ok', false, 'reason', 'bad_input');
+  end if;
+  select * into c from public.checkins where game_token = p_token for update;
+  if not found then
+    return json_build_object('ok', false, 'reason', 'unknown_token');
+  end if;
+  if not exists (select 1 from public.class_sessions where id = c.session_id and status = 'running') then
+    return json_build_object('ok', false, 'reason', 'session_closed');
+  end if;
+  if c.status = 'passed' then
+    return json_build_object('ok', true, 'reason', 'already_passed');
+  end if;
+  d := case when c.details->>'kind' = 'game_live' then c.details
+            else jsonb_build_object('kind', 'game_live', 'lessons', '[]'::jsonb, 'timed', null, 'events', '[]'::jsonb, 'reports', 0) end;
+  n := coalesce((d->>'reports')::int, 0);
+  if n >= 200 then
+    return json_build_object('ok', false, 'reason', 'too_many');
+  end if;
+
+  node := case
+    when p_kind = 'placement' then 'placement'
+    when p_node ~ '^u[1-3](l[1-3]|-test)$' then p_node
+    when p_node ~ '^u([4-9]|[1-9][0-9])' then 'u4plus'
+    else null end;
+  if p_kind in ('lesson', 'test') and node is null then
+    return json_build_object('ok', false, 'reason', 'bad_node');
+  end if;
+
+  lessons := coalesce(d->'lessons', '[]'::jsonb);
+  if coalesce(p_passed, false) and node is not null and not lessons ? node then
+    lessons := lessons || to_jsonb(node);
+  end if;
+  ev := jsonb_build_object('k', p_kind, 'n', node, 'ok', coalesce(p_passed, false), 'at', now())
+     || case when p_score is not null then jsonb_build_object('s', greatest(0, least(p_score, 500))) else '{}'::jsonb end
+     || case when p_total is not null then jsonb_build_object('t', greatest(0, least(p_total, 500))) else '{}'::jsonb end;
+
+  d := d || jsonb_build_object(
+    'lessons', lessons,
+    'timed', case when p_kind = 'timed' and p_score is not null
+                  then to_jsonb(greatest(coalesce((d->>'timed')::int, 0), least(greatest(p_score, 0), 500)))
+                  else coalesce(d->'timed', 'null'::jsonb) end,
+    'events', (select coalesce(jsonb_agg(e order by i), '[]'::jsonb) from (
+                 select e, i from jsonb_array_elements(coalesce(d->'events', '[]'::jsonb) || jsonb_build_array(ev))
+                   with ordinality as t(e, i)
+                 order by i desc limit 30) x),
+    'reports', n + 1,
+    'last_at', now());
+  update public.checkins set details = d where id = c.id;
+  return json_build_object('ok', true, 'lessons', jsonb_array_length(lessons), 'timed', d->'timed');
+end;
+$$;
+
+-- ส่งหลักฐาน Station 2 จากผลที่เกมส่งมา: นักเรียนเลือกแค่เรื่องที่ยังไม่มั่นใจ
+create or replace function public.student_submit_game_auto(
+  p_checkin_id bigint, p_student_id bigint, p_code text, p_unsure text)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  c public.checkins; st public.stations; d jsonb; nles int; timed int; minl int; mint int; summary text;
+begin
+  c := public._verify_checkin(p_checkin_id, p_student_id, p_code);
+  select * into st from public.stations where id = c.station_id;
+  if st.evidence_kind <> 'game' then
+    raise exception 'สถานีนี้ไม่ได้ใช้เกม';
+  end if;
+  if c.status = 'passed' then
+    return json_build_object('status', c.status, 'score', c.score);
+  end if;
+  if p_unsure is null or not (p_unsure = any(array['addsub','muldiv','twostep','bar','none'])) then
+    raise exception 'เลือกเรื่องที่ยังไม่มั่นใจ 1 ข้อ';
+  end if;
+  d := case when c.details->>'kind' = 'game_live' then c.details else '{}'::jsonb end;
+  nles := jsonb_array_length(coalesce(d->'lessons', '[]'::jsonb));
+  timed := (d->>'timed')::int;
+  minl := coalesce((st.rules->>'min_lessons')::int, 2);
+  mint := coalesce((st.rules->>'min_timed')::int, 8);
+  if nles < minl and coalesce(timed, 0) < mint then
+    raise exception 'เกมยังส่งผลไม่ถึงเกณฑ์: ผ่านบทเรียน % บท หรือผึ้งเร่งรีบ % ข้อ', minl, mint;
+  end if;
+  summary := 'จากเกม: บทเรียน ' || nles || ' บท'
+    || case when timed is not null then ' · ผึ้งเร่งรีบ ' || timed || ' ข้อ' else '' end
+    || case p_unsure when 'addsub' then ' · ไม่มั่นใจ: บวก/ลบ' when 'muldiv' then ' · ไม่มั่นใจ: คูณ/หาร'
+                     when 'twostep' then ' · ไม่มั่นใจ: สองขั้นตอน' when 'bar' then ' · ไม่มั่นใจ: บาร์โมเดล'
+                     else ' · มั่นใจทุกเรื่อง' end;
+  update public.checkins
+     set evidence = summary,
+         score = timed,
+         details = jsonb_build_object('kind', 'game', 'source', 'auto', 'lessons', coalesce(d->'lessons', '[]'::jsonb),
+                     'timed', timed, 'unsure', p_unsure, 'events', coalesce(d->'events', '[]'::jsonb)),
+         status = 'passed',
+         completed_at = coalesce(completed_at, now())
+   where id = c.id
+  returning * into c;
+  return json_build_object('status', c.status, 'score', c.score);
+end;
+$$;
+
+revoke all on function public.student_game_link(bigint, bigint, text) from public;
+revoke all on function public.game_report(uuid, text, text, boolean, int, int) from public;
+revoke all on function public.student_submit_game_auto(bigint, bigint, text, text) from public;
+grant execute on function public.student_game_link(bigint, bigint, text) to anon, authenticated;
+grant execute on function public.game_report(uuid, text, text, boolean, int, int) to anon, authenticated;
+grant execute on function public.student_submit_game_auto(bigint, bigint, text, text) to anon, authenticated;
+
+
+-- ===== (เหมือนไฟล์ supabase/migrate_group_hive.sql) =====
+
+-- =====================================================================
+-- รวงผึ้งของกลุ่ม: หน้านักเรียนเห็นความคืบหน้าของทั้งกลุ่ม
+-- รันใน Supabase > SQL Editor ครั้งเดียว หลัง migrate_game_link.sql (รันซ้ำได้ ไม่เสียข้อมูล)
+--
+-- เพิ่มช่อง 'group' ใน student_context: สมาชิกในกลุ่มเดียวกับนักเรียน + สถานีที่แต่ละคนผ่านแล้วในคาบนี้
+-- รวง 1 ช่อง = เพื่อน 1 คนผ่าน 1 สถานี (คน × 3 สถานี) · ส่วนอื่นของฟังก์ชันเหมือน migrate_exit_ticket_bar.sql ทุกอย่าง
+-- =====================================================================
+
+create or replace function public.student_context(p_student_id bigint default null)
+returns json language plpgsql stable security definer set search_path = public as $$
+declare s public.class_sessions; passed3 boolean := false;
+begin
+  s := public.active_session();
+  if s.id is null then
+    select * into s from public.class_sessions
+     where status = 'ended' and created_at > now() - interval '12 hours'
+     order by created_at desc limit 1;
+  end if;
+  if p_student_id is not null and s.id is not null then
+    select exists (select 1 from public.checkins c join public.stations st on st.id = c.station_id
+                    where c.session_id = s.id and c.student_id = p_student_id
+                      and st.evidence_kind = 'exit_ticket' and c.status = 'passed') into passed3;
+  end if;
+  return json_build_object(
+    'server_now', now(),
+    'session', case when s.id is null then null else json_build_object(
+        'id', s.id, 'title', s.title, 'status', s.status,
+        'current_round', s.current_round, 'round_minutes', s.round_minutes,
+        'round_started_at', s.round_started_at) end,
+    'stations', (select coalesce(json_agg(json_build_object(
+        'id', id, 'name', name, 'subtitle', subtitle, 'mode', mode,
+        'evidence_kind', evidence_kind, 'evidence_prompt', evidence_prompt, 'rules', rules) order by id), '[]'::json)
+        from public.stations),
+    'students', (select coalesce(json_agg(json_build_object(
+        'id', id, 'number', number, 'name', name, 'group_no', group_no) order by group_no, number), '[]'::json)
+        from public.students where active),
+    'questions', (select coalesce(json_agg(json_build_object(
+        'id', id, 'label', coalesce(label, position::text), 'kind', kind, 'question', question,
+        'choices', choices, 'unit', unit, 'figure', figure, 'hint', hint) order by position, id), '[]'::json)
+        from public.exit_ticket_questions where active),
+    'solutions', case when passed3 then (select coalesce(json_agg(json_build_object(
+        'id', id, 'label', coalesce(label, position::text),
+        'answer', case when kind = 'number' then (case when answer = trunc(answer) then trunc(answer)::text else answer::text end) || coalesce(' ' || unit, '')
+                       else choices ->> correct_index end,
+        'text', solution ->> 'text', 'figure', solution -> 'figure') order by position, id), '[]'::json)
+        from public.exit_ticket_questions where active) else null end,
+    -- รวงผึ้งของกลุ่ม: สมาชิกทุกคนในกลุ่มเดียวกัน และสถานีที่แต่ละคนผ่านแล้วในคาบนี้
+    'group', case when p_student_id is null or s.id is null then null else (
+        select coalesce(json_agg(json_build_object(
+          'id', m.id, 'number', m.number, 'name', m.name,
+          'passed', (select coalesce(json_agg(c.station_id order by c.station_id), '[]'::json)
+                       from public.checkins c
+                      where c.session_id = s.id and c.student_id = m.id and c.status = 'passed'))
+          order by m.number), '[]'::json)
+          from public.students m
+         where m.active and m.group_no = (select group_no from public.students where id = p_student_id)) end,
+    'my_checkins', (select coalesce(json_agg(json_build_object(
+        'id', c.id, 'station_id', c.station_id, 'round', c.round, 'status', c.status,
+        'score', c.score, 'max_score', c.max_score, 'details', c.details)), '[]'::json)
+        from public.checkins c
+        where p_student_id is not null and s.id is not null
+          and c.session_id = s.id and c.student_id = p_student_id)
+  );
+end;
+$$;
+
+revoke all on function public.student_context(bigint) from public;
+grant execute on function public.student_context(bigint) to anon, authenticated;
+
+
+-- ===== (เหมือนไฟล์ supabase/migrate_station1.sql) =====
+
+-- Station 1 (ชั่ง (มันส์) เถอะ · PhET): หลักฐานแบบตรวจได้ แทนข้อความอิสระ
+-- นักเรียนส่ง: สมการจากตาชั่ง + ค่า x (ตรวจด้วยการแทนค่า), สิ่งที่ทำกับตาชั่งทั้งสองข้าง, เรื่องที่ยังไม่มั่นใจ
+-- ต้องรัน migrate_game_station.sql มาก่อน (ใช้ public._eq_check)
+-- รันซ้ำได้ ไม่ลบข้อมูลเดิม · หน้าเว็บเดิมยังใช้ได้ระหว่างรอรัน (Station 1 ยังเป็นแบบข้อความจนกว่าจะรันไฟล์นี้)
+
+alter table public.stations drop constraint if exists stations_evidence_kind_check;
+alter table public.stations add constraint stations_evidence_kind_check
+  check (evidence_kind in ('text', 'score', 'exit_ticket', 'game', 'balance'));
+
+update public.stations
+   set evidence_kind = 'balance',
+       evidence_prompt = 'จากตาชั่งใน PhET เขียนสมการที่ได้ หาค่า x ที่ทำให้ตาชั่งสมดุล และบอกว่าทำอะไรกับตาชั่งทั้งสองข้าง'
+ where id = 1;
+
+create or replace function public.student_submit_balance(
+  p_checkin_id bigint, p_student_id bigint, p_code text,
+  p_equation text, p_x text, p_steps text, p_unsure text)
+returns json language plpgsql security definer set search_path = public as $$
+declare c public.checkins; k text; chk text; summary text;
+begin
+  c := public._verify_checkin(p_checkin_id, p_student_id, p_code);
+  select evidence_kind into k from public.stations where id = c.station_id;
+  if k <> 'balance' then
+    raise exception 'สถานีนี้ไม่ได้ใช้แบบฟอร์มตาชั่ง รีเฟรชหน้าแล้วลองใหม่';
+  end if;
+  if p_unsure is null or not (p_unsure = any(array['write','same','order','check','none'])) then
+    raise exception 'เลือกเรื่องที่ยังไม่มั่นใจ 1 ข้อ';
+  end if;
+  if length(trim(coalesce(p_steps, ''))) < 4 then
+    raise exception 'เขียนสั้น ๆ ว่าทำอะไรกับตาชั่งทั้งสองข้าง';
+  end if;
+  chk := public._eq_check(p_equation, p_x);
+  if chk = 'trivial' then raise exception 'ใส่สมการจากตาชั่ง เช่น 3x + 4 = 19 ไม่ใช่แค่ x = คำตอบ'; end if;
+  if chk = 'badx' then raise exception 'ค่า x ต้องเป็นตัวเลข เช่น 5, -3 หรือ 2.5'; end if;
+  if chk = 'invalid' then raise exception 'อ่านสมการไม่ได้ ลองเขียนแบบ 3x + 4 = 19'; end if;
+  if chk <> 'ok' then raise exception 'แทนค่า x แล้วตาชั่งยังไม่สมดุล ลองตรวจอีกครั้ง'; end if;
+  summary := left(trim(p_equation), 60) || ' ได้ x = ' || left(trim(p_x), 20)
+    || ' · ' || left(trim(p_steps), 200)
+    || case p_unsure when 'write' then ' · ไม่มั่นใจ: เขียนสมการจากตาชั่ง' when 'same' then ' · ไม่มั่นใจ: ทำเหมือนกันทั้งสองข้าง'
+                     when 'order' then ' · ไม่มั่นใจ: ลำดับขั้นตอน' when 'check' then ' · ไม่มั่นใจ: แทนค่าตรวจคำตอบ'
+                     else ' · มั่นใจทุกเรื่อง' end;
+  update public.checkins
+     set evidence = summary,
+         details = jsonb_build_object('kind', 'balance', 'equation', left(trim(p_equation), 80), 'x', left(trim(p_x), 20),
+                     'steps', left(trim(p_steps), 300), 'unsure', p_unsure),
+         status = 'passed',
+         completed_at = coalesce(completed_at, now())
+   where id = c.id
+  returning * into c;
+  return json_build_object('status', c.status);
+end;
+$$;
+
+-- กันส่งข้อความอิสระเข้าสถานีตาชั่ง
+create or replace function public.student_submit_evidence(
+  p_checkin_id bigint, p_student_id bigint, p_code text, p_evidence text, p_score int default null)
+returns json language plpgsql security definer set search_path = public as $$
+declare c public.checkins; k text;
+begin
+  c := public._verify_checkin(p_checkin_id, p_student_id, p_code);
+  select evidence_kind into k from public.stations where id = c.station_id;
+  if k = 'exit_ticket' then
+    raise exception 'สถานีนี้ต้องส่ง Exit Ticket';
+  end if;
+  if k = 'game' then
+    raise exception 'สถานีนี้ต้องส่งหลักฐานเกม รีเฟรชหน้าแล้วลองใหม่';
+  end if;
+  if k = 'balance' then
+    raise exception 'สถานีนี้ต้องส่งสมการจากตาชั่ง รีเฟรชหน้าแล้วลองใหม่';
+  end if;
+  if length(trim(coalesce(p_evidence, ''))) = 0 then
+    raise exception 'กรุณากรอกหลักฐานก่อนส่ง';
+  end if;
+  update public.checkins
+     set evidence = left(trim(p_evidence), 1000),
+         score = case when p_score is null then null else greatest(0, least(p_score, 100000)) end,
+         status = 'passed',
+         completed_at = coalesce(completed_at, now())
+   where id = c.id
+  returning * into c;
+  return json_build_object('status', c.status, 'score', c.score);
+end;
+$$;
+
+revoke all on function public.student_submit_balance(bigint, bigint, text, text, text, text, text) from public;
+grant execute on function public.student_submit_balance(bigint, bigint, text, text, text, text, text) to anon, authenticated;

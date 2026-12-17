@@ -11,7 +11,7 @@
 
 alter table public.stations drop constraint if exists stations_evidence_kind_check;
 alter table public.stations add constraint stations_evidence_kind_check
-  check (evidence_kind in ('text', 'score', 'exit_ticket', 'game'));
+  check (evidence_kind in ('text', 'score', 'exit_ticket', 'game', 'balance'));
 alter table public.stations add column if not exists rules jsonb;
 alter table public.checkins add column if not exists details jsonb;
 
