@@ -1002,3 +1002,80 @@
 .count.up { animation: count-up .7s var(--ease); }
 @keyframes count-up { 0% { transform: translateY(0); color: inherit; } 25% { transform: translateY(-3px) scale(1.08); color: var(--honey-2); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .count.up { animation: none; } }
+
+/* ===== จอห้องเรียน: แผนที่หมุน (เปลี่ยนรอบ) ===== */
+/* ซูมออก: เนื้อหาจอหดและจางไป แผนที่ 3 สถานีขึ้นมาแทน → ป้ายกลุ่มเลื่อนตามเข็มนาฬิกา → ซูมกลับ รหัสใหม่ตกลงมาครั้งเดียว */
+.screen.rotating > :not(.sc-rot) { animation: sc-out .5s var(--ease) both; }
+.screen.landing > :not(.sc-rot) { animation: sc-in .6s var(--ease) both; }
+.screen.landing .sc-code { animation: code-slam .34s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(.35s + var(--si, 0) * .09s); }
+@keyframes sc-out { to { opacity: 0; transform: scale(.94); } }
+@keyframes sc-in { from { opacity: 0; transform: scale(.94); } }
+@keyframes code-slam { 0% { opacity: 0; transform: scale(1.55); } 55% { opacity: 1; transform: scale(.94); } 100% { transform: scale(1); } }
+
+.sc-rot { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; padding: 5vh 4vw 3vh; background: var(--cream); cursor: pointer; animation: rot-life 3.7s linear both; }
+@keyframes rot-life { 0% { opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
+.sc-rot h2 { margin: 0; font-size: min(3.4vw, 6.2vh); font-weight: 500; }
+.sc-rot-map { position: relative; flex: 1; width: min(78vw, 120vh); animation: map-in .9s var(--ease) both; }
+@keyframes map-in { from { transform: scale(1.1); } }
+.sc-rot-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sc-rot-ring path { fill: none; stroke: var(--line-3); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 2 22; vector-effect: non-scaling-stroke; animation: ring-march 1s linear infinite; }
+@keyframes ring-march { to { stroke-dashoffset: -24; } }
+.sc-rot-st { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 1vh; }
+.sc-rot-st svg { width: min(11vw, 19vh); height: auto; animation: st-hit .5s var(--ease) 2.25s; }
+.sc-rot.start .sc-rot-st svg { animation-delay: 1.4s; }
+@keyframes st-hit { 40% { transform: scale(1.12); } }
+.sc-rot-st b { font-size: min(2.2vw, 4vh); font-weight: 500; color: var(--c); white-space: nowrap; }
+.sc-rot-st small { font-size: .7em; color: var(--ink-2); }
+/* ป้ายกลุ่ม: ตัวห่อกว้างเท่าแผนที่ → translate เป็น % ของแผนที่ ป้ายจึงวิ่งตามพิกัดสถานีได้ */
+.sc-rot-go { position: absolute; inset: 0; pointer-events: none; transform: translate(calc(var(--x1) * 1%), calc(var(--y1) * 1%)); animation: tag-go 3.7s both; }
+@keyframes tag-go {
+  0%, 22% { transform: translate(calc(var(--x0) * 1%), calc(var(--y0) * 1%)); animation-timing-function: cubic-bezier(.45, 0, .7, .6); }
+  41% { transform: translate(calc(var(--xm) * 1%), calc(var(--ym) * 1%)); animation-timing-function: cubic-bezier(.3, .4, .55, 1); }
+  60%, 100% { transform: translate(calc(var(--x1) * 1%), calc(var(--y1) * 1%)); }
+}
+.sc-rot-tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); padding: .6vh 1.4vw; border-radius: 99px; background: var(--ink); color: var(--honey-soft); font-size: min(2.6vw, 4.6vh); font-weight: 500; white-space: nowrap; }
+.sc-rot.start .sc-rot-go { animation: none; }
+.sc-rot.start .sc-rot-tag { animation: tag-drop .55s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(.5s + var(--g) * .25s); }
+@keyframes tag-drop { from { opacity: 0; transform: translate(-50%, -160%); } }
+.sc-rot-skip { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* ===== จอห้องเรียน: เปิดจอแล้วรวงผึ้งต่อตัวเอง ===== */
+.screen.intro .sc-st { animation: st-rise .6s var(--ease) both; animation-delay: calc(var(--si) * .09s); }
+.screen.intro .sc-hive .hive-cell { animation: cell-build .42s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(.35s + var(--k) * 22ms); }
+.screen.intro .sc-hive .hive-cell.on { animation: cell-build .42s cubic-bezier(.3, 1.4, .5, 1) both, cell-fill .5s ease both; animation-delay: calc(.35s + var(--k) * 22ms), calc(1.25s + var(--k) * 18ms); }
+@keyframes st-rise { from { opacity: 0; transform: translateY(24px); } }
+@keyframes cell-build { from { opacity: 0; transform: scale(.3); } }
+@keyframes cell-fill { from { background: var(--cream-2); color: var(--muted); } }
+
+/* ===== จอห้องเรียน: มีชีวิตระหว่างรอบ (ตัวเลข รหัส QR นิ่งสนิท) ===== */
+.sc-track-wrap { position: relative; }
+.sc-drop { position: absolute; top: 50%; width: 3.4vh; height: 3.4vh; margin: -1.7vh 0 0 -1.7vh; border-radius: 50%; background: var(--honey-2); transition: left 1s linear; animation: drop-bob 2.4s ease-in-out infinite; }
+@keyframes drop-bob { 50% { transform: scale(1.15) translateY(-8%); } }
+.sc-patrol { position: absolute; left: 0; right: 0; top: .2vh; height: 0; z-index: 1; pointer-events: none; animation: patrol 32s linear infinite; }
+.sc-patrol-y { position: absolute; left: -28px; top: 0; animation: patrol-y 32s linear infinite; }
+/* บินข้ามการ์ด = ยกตัวขึ้นไปในช่องว่างเหนือการ์ด ไม่บังป้าย S1–S3 · แวะลอยกลางการ์ดได้ (ตรงนั้นว่าง) */
+@keyframes patrol-y {
+  0% { transform: translateY(-3.8vh); }
+  9%, 21% { transform: none; animation-timing-function: ease-in-out; }
+  27% { transform: translateY(-3.8vh); animation-timing-function: ease-in-out; }
+  33%, 45% { transform: none; animation-timing-function: ease-in-out; }
+  51% { transform: translateY(-3.8vh); animation-timing-function: ease-in-out; }
+  57%, 69% { transform: none; animation-timing-function: ease-in-out; }
+  75%, 100% { transform: translateY(-3.8vh); }
+}
+@keyframes patrol {
+  0% { transform: translateX(-3%); opacity: 0; }
+  3% { opacity: 1; }
+  9%, 21% { transform: translateX(16.7%); animation-timing-function: ease-in-out; }
+  33%, 45% { transform: translateX(50%); animation-timing-function: ease-in-out; }
+  57%, 69% { transform: translateX(83.3%); animation-timing-function: ease-in-out; }
+  77% { opacity: 1; }
+  80%, 100% { transform: translateX(103%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen.rotating > :not(.sc-rot), .screen.landing > :not(.sc-rot), .screen.landing .sc-code,
+  .sc-rot, .sc-rot-map, .sc-rot-ring path, .sc-rot-st svg, .sc-rot-go, .sc-rot.start .sc-rot-tag,
+  .screen.intro .sc-st, .screen.intro .sc-hive .hive-cell, .screen.intro .sc-hive .hive-cell.on, .sc-drop { animation: none; }
+  .sc-patrol { display: none; }
+}

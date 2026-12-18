@@ -112,6 +112,30 @@ export default function ScreenPage() {
     if (on) chime(audio, 'pass') // กดปุ่ม = ปลดล็อกเสียงของเบราว์เซอร์ และให้ครูได้ยินตัวอย่าง
   }
 
+  // เปลี่ยนรอบขณะเปิดจออยู่ → แผนที่หมุน (ซูมออกดูทั้งห้อง ป้ายกลุ่มเลื่อนตามเข็มนาฬิกา แล้วซูมกลับ รหัสใหม่ตกลงมา)
+  // เปิดจอครั้งแรก / เริ่มคาบ → รวงผึ้งต่อตัวเองทีละช่อง
+  const lastRound = useRef(undefined) // undefined = ยังไม่เคยโหลด · null = ยังไม่เริ่มคาบ
+  const [rot, setRot] = useState(null)
+  const [stage, setStage] = useState('') // 'intro' | 'landing' | ''
+  useEffect(() => {
+    if (!d) return
+    const k = running ? { id: s.id, r: round } : null
+    const prev = lastRound.current
+    lastRound.current = k
+    if (!k || (prev && prev.id === k.id && prev.r === k.r)) return
+    if (prev === null && k.r === 1) setRot({ from: 0, to: 1, id: Date.now() })
+    else if (prev && prev.id === k.id && k.r > prev.r) setRot({ from: prev.r, to: k.r, id: Date.now() })
+    else setStage('intro')
+  }, [d, running, s, round])
+  const rotRef = useRef(null)
+  rotRef.current = rot
+  const endRot = useCallback(() => { setStage(rotRef.current?.from ? 'landing' : 'intro'); setRot(null) }, [])
+  useEffect(() => {
+    if (!stage) return
+    const t = setTimeout(() => setStage(''), stage === 'intro' ? 2600 : 1400)
+    return () => clearTimeout(t)
+  }, [stage])
+
   // หมดเวลารอบ 1–2 → เปลี่ยนรอบอัตโนมัติ แล้วโหลดรหัสใหม่
   useEffect(() => {
     if (timeUp && round < 3) advanceIfDue(s, now).then((ok) => ok && load())
@@ -168,7 +192,7 @@ export default function ScreenPage() {
   const showNext = round < 3
 
   return (
-    <div className="screen">
+    <div className={'screen' + (rot ? ' rotating' : '') + (stage ? ' ' + stage : '')}>
       <div className="sc-top">
         <div className="sc-round kanit">
           <BeeLogo size={44} />
@@ -181,7 +205,10 @@ export default function ScreenPage() {
       <div className="sc-mid">
         <div className="sc-timer-wrap">
           <div className={'mono sc-timer' + (timeUp ? ' over' : remaining < 60000 ? ' soon' : '')} role="timer"><Digits text={fmtClock(remaining)} /></div>
-          <div className="sc-track"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
+          <div className="sc-track-wrap">
+            <div className="sc-track"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
+            {pct > 1 && <span className="sc-drop" style={{ left: `${pct}%` }} aria-hidden="true" />}
+          </div>
         </div>
         <div className="sc-next">
           <div className="sc-next-lbl mono">{showNext ? `รอบ ${round + 1} เริ่มเอง ${clockAt(endsAt)}` : `รอบสุดท้าย · หมดเวลา ${clockAt(endsAt)}`}</div>
@@ -201,14 +228,15 @@ export default function ScreenPage() {
       </div>
 
       <div className="sc-stations">
-        {[1, 2, 3].map((st) => {
+        <Patrol />
+        {[1, 2, 3].map((st, si) => {
           const g = groupAt(st, round)
           const members = hives[g] || []
           const inCount = d.checkins.filter((c) => c.round === round && c.station_id === st && members.some((m) => m.id === c.student_id)).length
           const { got, total } = hiveCount(members)
           const code = d.codes.find((c) => c.station_id === st)?.code
           return (
-            <div key={st} className="sc-st" style={{ '--c': BEE[st].color, '--soft': BEE[st].soft, '--line-c': BEE[st].line }}>
+            <div key={st} className="sc-st" style={{ '--c': BEE[st].color, '--soft': BEE[st].soft, '--line-c': BEE[st].line, '--si': si }}>
               <div className="sc-st-top">
                 <span className="sc-st-tag mono"><StationHex color={BEE[st].color} size={34} id={st} />S{st}</span>
                 <span className="sc-st-group kanit">กลุ่ม {g}</span>
@@ -232,6 +260,7 @@ export default function ScreenPage() {
         {last && !freshPass && <span className="sc-feed-prev">ล่าสุด: {last.who.name} ผ่าน S{last.station_id} · {agoText(now - new Date(last.completed_at).getTime())}</span>}
       </div>
 
+      {rot && <RotateMap key={rot.id} rot={rot} onDone={endRot} />}
       {party && (
         <div className="sc-party" key={party.id} role="status">
           <Bee mood="happy" size={170} className="bee-pop" outfit="cap" quiet />
@@ -245,6 +274,64 @@ export default function ScreenPage() {
       </div>
     </div>
   )
+}
+
+// แผนที่หมุน: 3 สถานีเรียงเป็นสามเหลี่ยมตามเข็มนาฬิกา (S1 บน → S2 ขวาล่าง → S3 ซ้ายล่าง)
+const SPOT = { 1: [50, 22], 2: [80, 74], 3: [20, 74] }
+const MID = [50, 57]
+// จุดกลางเส้นทางดันออกจากศูนย์กลาง ให้ป้ายเดินเป็นโค้งรอบวง ไม่ตัดผ่านกลาง
+const bow = (a, b) => {
+  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const v = [m[0] - MID[0], m[1] - MID[1]], len = Math.hypot(...v) || 1
+  return [m[0] + (v[0] / len) * 13, m[1] + (v[1] / len) * 13]
+}
+const RING = [[1, 2], [2, 3], [3, 1]].map(([x, y]) => {
+  const a = SPOT[x], b = SPOT[y], m = bow(a, b)
+  const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2]
+  return `M${a[0]} ${a[1]} Q${c[0]} ${c[1]} ${b[0]} ${b[1]}`
+})
+
+function RotateMap({ rot, onDone }) {
+  const { from, to } = rot
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  useEffect(() => {
+    const t = setTimeout(onDone, reduced ? 3200 : 3700)
+    return () => clearTimeout(t)
+  }, [onDone, reduced])
+  return (
+    <div className={'sc-rot' + (from ? '' : ' start')} role="status" onClick={onDone}>
+      <h2 className="kanit">{from ? `รอบที่ ${to} จาก 3 · ย้ายตามเข็มนาฬิกา` : 'เริ่มคาบแล้ว! ไปที่สถานีของกลุ่ม'}</h2>
+      <div className="sc-rot-map">
+        <svg className="sc-rot-ring" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {RING.map((d) => <path key={d} d={d} />)}
+        </svg>
+        {[1, 2, 3].map((st) => (
+          <div key={st} className="sc-rot-st" style={{ left: `${SPOT[st][0]}%`, top: `${SPOT[st][1]}%`, '--c': BEE[st].color }}>
+            <StationHex color={BEE[st].color} size={120} id={st} />
+            <b className="kanit">S{st} <small>{BEE[st].short}</small></b>
+          </div>
+        ))}
+        {[1, 2, 3].map((g) => {
+          const b = SPOT[expectedStation(g, to)]
+          const a = from ? SPOT[expectedStation(g, from)] : b
+          const m = bow(a, b)
+          return (
+            <span key={g} className="sc-rot-go" style={{ '--x0': a[0], '--y0': a[1], '--xm': m[0], '--ym': m[1], '--x1': b[0], '--y1': b[1], '--g': g }}>
+              <span className="sc-rot-tag kanit">กลุ่ม {g}</span>
+            </span>
+          )
+        })}
+      </div>
+      <p className="sc-rot-skip">แตะเพื่อปิด</p>
+    </div>
+  )
+}
+
+// ผึ้งลาดตระเวน: บินช้า ๆ ผ่าน S1 → S2 → S3 ตามเข็มนาฬิกา แวะลอยเหนือแต่ละสถานี (ไม่บังตัวเลขหรือรหัส)
+function Patrol() {
+  const ref = useRef(null)
+  useEffect(() => { ref.current?.setAttribute('inert', '') }, [])
+  return <span ref={ref} className="sc-patrol" aria-hidden="true"><span className="sc-patrol-y"><Bee mood="wait" size={56} quiet /></span></span>
 }
 
 const agoText = (ms) => (ms < 60000 ? 'เมื่อสักครู่' : `${Math.floor(ms / 60000)} นาทีที่แล้ว`)
