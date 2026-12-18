@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
-import { supabase, errMsg, advanceIfDue } from '../supabase'
+import { api, errMsg, advanceIfDue } from '../api'
 import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE, BAL_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { myRecap } from '../recap'
@@ -29,7 +29,7 @@ export default function StationPage() {
   const scanned = scan?.st === stationId ? scan.code : null
 
   const load = useCallback(async () => {
-    const get = () => supabase.rpc('student_context', { p_student_id: studentId })
+    const get = () => api.rpc('student_context', { p_student_id: studentId })
     let { data, error } = await get()
     if (error) { setLoadErr(errMsg(error)); return }
     // หมดเวลารอบแล้ว → ขอเปลี่ยนรอบ แล้วโหลดข้อมูลรอบใหม่
@@ -273,7 +273,7 @@ function CheckIn({ stationId, student, scanned, onScanUsed, onDone }) {
   const [focus, setFocus] = useState(false)
   async function send(c) {
     setBusy(true); setErr('')
-    const { data, error } = await supabase.rpc('student_check_in', {
+    const { data, error } = await api.rpc('student_check_in', {
       p_student_id: student.id, p_station_id: stationId, p_code: c,
     })
     setBusy(false)
@@ -331,7 +331,7 @@ function Evidence({ station, student, local, onDone }) {
     if (isScore && !/^\d{1,6}$/.test(score)) return setErr('กรอกคะแนนเป็นจำนวนเต็ม ไม่มีจุดทศนิยม เช่น 12')
     setBusy(true); setErr('')
     const evidence = isScore ? `คะแนน ${score}${text.trim() ? ` · ${text.trim()}` : ''}` : text
-    const { error } = await supabase.rpc('student_submit_evidence', {
+    const { error } = await api.rpc('student_submit_evidence', {
       p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code,
       p_evidence: evidence, p_score: isScore ? parseInt(score, 10) : null,
     })
@@ -380,7 +380,7 @@ function BalanceEvidence({ station, student, local, onDone }) {
     e.preventDefault()
     if (!ready) return
     setBusy(true); setErr('')
-    const { error } = await supabase.rpc('student_submit_balance', {
+    const { error } = await api.rpc('student_submit_balance', {
       p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code,
       p_equation: d.eq, p_x: d.x, p_steps: d.steps, p_unsure: d.unsure,
     })
@@ -484,7 +484,7 @@ function GameEvidence({ station, student, local, mine, onDone }) {
 
   useEffect(() => {
     if (token) return
-    supabase.rpc('student_game_link', { p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code })
+    api.rpc('student_game_link', { p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code })
       .then(({ data, error }) => { if (error || !data?.token) setLinkErr(true); else setToken(data.token) })
   }, [token, local, student.id, setToken])
 
@@ -512,7 +512,7 @@ function GameEvidence({ station, student, local, mine, onDone }) {
     e.preventDefault()
     if (!playOk || !unsure) return
     setBusy(true); setErr('')
-    const { error } = await supabase.rpc('student_submit_game_auto', {
+    const { error } = await api.rpc('student_submit_game_auto', {
       p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code, p_unsure: unsure,
     })
     setBusy(false)
@@ -596,7 +596,7 @@ function GameManual({ station, student, local, onDone, note, onBack }) {
     e.preventDefault()
     if (!ready) return
     setBusy(true); setErr('')
-    const { error } = await supabase.rpc('student_submit_game', {
+    const { error } = await api.rpc('student_submit_game', {
       p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code,
       p_lessons: d.lessons, p_equation: d.eq, p_x: d.x, p_timed: d.timed === '' ? null : timedN, p_unsure: d.unsure,
     })
@@ -742,7 +742,7 @@ function BarExitTicket({ qs, station, mine, student, local, onDone }) {
     if (!ready) return
     setBusy(true); setErr('')
     const p_answers = Object.fromEntries(qs.map((q) => [q.id, q.kind === 'number' ? String(d.ans[q.id]).trim() : d.ans[q.id]]))
-    const { data, error } = await supabase.rpc('student_submit_exit_ticket', {
+    const { data, error } = await api.rpc('student_submit_exit_ticket', {
       p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code, p_answers, p_unsure: d.unsure,
     })
     setBusy(false)
@@ -876,7 +876,7 @@ function ExitTicketLegacy({ ctx, student, local, onDone }) {
   async function submit(e) {
     e.preventDefault()
     setBusy(true); setErr('')
-    const { error } = await supabase.rpc('student_submit_exit_ticket', {
+    const { error } = await api.rpc('student_submit_exit_ticket', {
       p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code, p_answers: ans,
     })
     setBusy(false)

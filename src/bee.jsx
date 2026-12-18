@@ -1,6 +1,5 @@
 // กราฟิกธีม Bee Math ที่ใช้ร่วมกันระหว่างหน้าครูและจอห้องเรียน
 import { useState, useEffect, useCallback, useRef, useId } from 'react'
-import QRCode from 'qrcode'
 import { BEE, expectedStation, checkinUrl } from './config'
 
 // โลโก้: น้องผึ้งตัวเดียวกับในเกม Bee Math อยู่ในหกเหลี่ยมน้ำผึ้ง ปีกกระพือเบา ๆ
@@ -275,8 +274,11 @@ export function CodeQr({ stationId, code, className = '' }) {
   useEffect(() => {
     if (!code) { setSrc(null); return }
     let live = true
-    QRCode.toDataURL(checkinUrl(stationId, code), { width: 640, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#2a2112', light: '#ffffff' } })
+    // โหลดตัวสร้าง QR เฉพาะจอที่แสดง QR (หน้านักเรียนไม่ต้องโหลด)
+    import('qrcode')
+      .then(({ default: QRCode }) => QRCode.toDataURL(checkinUrl(stationId, code), { width: 640, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#2a2112', light: '#ffffff' } }))
       .then((u) => { if (live) setSrc(u) })
+      .catch(() => {})
     return () => { live = false }
   }, [stationId, code])
   if (!code) return null

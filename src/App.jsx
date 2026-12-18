@@ -1,10 +1,12 @@
 import { HashRouter, Routes, Route, Link } from 'react-router-dom'
-import { configured } from './supabase'
+import { configured } from './api'
+import { lazy, Suspense } from 'react'
 import StationPage from './pages/StationPage.jsx'
-import TeacherPage from './pages/TeacherPage.jsx'
-import QrPage from './pages/QrPage.jsx'
-import DisplayPage from './pages/DisplayPage.jsx'
-import ScreenPage from './pages/ScreenPage.jsx'
+// หน้าที่นักเรียนไม่ได้ใช้ โหลดแยกเมื่อเปิดหน้านั้น (มือถือนักเรียนโหลดเฉพาะหน้าสถานี)
+const TeacherPage = lazy(() => import('./pages/TeacherPage.jsx'))
+const QrPage = lazy(() => import('./pages/QrPage.jsx'))
+const DisplayPage = lazy(() => import('./pages/DisplayPage.jsx'))
+const ScreenPage = lazy(() => import('./pages/ScreenPage.jsx'))
 import { BEE } from './config'
 import { BeeLogo, StationHex, RotationMap } from './bee.jsx'
 
@@ -67,6 +69,7 @@ export default function App() {
   if (!configured) return <NotConfigured />
   return (
     <HashRouter>
+      <Suspense fallback={<div className="bee" style={{ minHeight: '100svh' }} />}>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/station/:id" element={<StationPage />} />
@@ -76,6 +79,7 @@ export default function App() {
         <Route path="/screen" element={<ScreenPage />} />
         <Route path="*" element={<Home />} />
       </Routes>
+      </Suspense>
     </HashRouter>
   )
 }

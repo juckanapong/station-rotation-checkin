@@ -180,7 +180,11 @@ src/pages/QrPage.jsx       หน้าพิมพ์ QR
 src/pages/ScreenPage.jsx   จอห้องเรียน (โปรเจกเตอร์)
 src/pages/DisplayPage.jsx  จอแสดงรหัสสถานี
 src/bee.css, src/bee.jsx   ธีม Bee Math ของหน้าครูและจอห้องเรียน
+src/api.js                 ตัวเรียก RPC แบบเบา (fetch) ที่หน้านักเรียนใช้ โหลดเร็วบนมือถือ
+src/supabase.js            supabase-js เต็มตัว ใช้เฉพาะหน้าครูและจอห้องเรียน (realtime, login)
 src/config.js              สีสถานี ลำดับหมุนเวียน ค่าตั้งค่า รายชื่อบทเรียนในเกม
 src/equation.js            ตรวจสมการด้วยการแทนค่า (กติกาเดียวกับ _eq_check ใน SQL)
 .github/workflows/deploy.yml  deploy ขึ้น GitHub Pages อัตโนมัติ
 ```
+
+หน้านักเรียนโหลดแค่ React กับโค้ดของตัวเอง (ประมาณ 75 kB แบบบีบอัด) หน้าครู จอห้องเรียน หน้า QR และไลบรารี supabase-js จะโหลดแยกเมื่อเปิดหน้านั้นเท่านั้น
