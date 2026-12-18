@@ -252,7 +252,14 @@ test(`คาบเรียนเต็ม 3 รอบ 6 คน${hasGame ? ' (�
       await g.report('timed', null, true, 5)
       await q(`select student_submit_game_auto($1,$2,$3,'bar')`, [cid, s.id, code])
       await g.report('lesson', 'u1l3', true, 6, 6)
-      if (hasGame) assert.equal(g.store['beemath-station'], undefined, 'เกมควรเลิกส่งผลหลังผ่านแล้ว')
+      if (hasGame) {
+        // ผ่านแล้ว: เกมหยุดส่งผล (คิวว่าง ไม่รับรายงานใหม่) แต่ยังจำไว้เพื่อพากลับหน้าสถานี
+        const st2 = JSON.parse(g.store['beemath-station'])
+        assert.equal(st2.passed, true, 'เกมควรรู้ว่าผ่านแล้ว'); assert.deepEqual(st2.queue, [])
+        await g.report('lesson', 'u2l1', true, 6, 6)
+        assert.deepEqual(JSON.parse(g.store['beemath-station']).queue, [], 'เกมควรเลิกส่งผลหลังผ่านแล้ว')
+        assert.deepEqual(st2.have, [2, 5], 'เกมควรจำความคืบหน้าจากผลที่สถานีตอบกลับ')
+      }
     }
     if (st === 3) {
       if (how === 'stuck') {

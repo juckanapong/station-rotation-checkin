@@ -406,6 +406,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
 }
 
 const buzz = (ms) => { try { navigator.vibrate?.(ms) } catch {} }
+const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 function CheckIn({ stationId, student, scanned, onScanUsed, onDone }) {
   const [code, setCode] = useState('')
@@ -640,7 +641,6 @@ function GameEvidence({ station, student, local, mine, onDone }) {
   const minL = rules.min_lessons ?? 2
   const minT = rules.min_timed ?? 8
   const base = rules.game_url || GAME_URL
-  const url = token ? `${base}${base.includes('?') ? '&' : '?'}station=${encodeURIComponent(token)}` : base
   const live = mine?.details?.kind === 'game_live' ? mine.details : {}
   const lessons = live.lessons || []
   const timed = live.timed ?? 0
@@ -649,6 +649,29 @@ function GameEvidence({ station, student, local, mine, onDone }) {
   const timedOk = timed >= minT
   const playOk = lessonsOk || timedOk
   const lastLesson = lessons.length ? GAME_LESSON_NAME[lessons[lessons.length - 1]] : null
+  // ลิงก์เกม: token + เกณฑ์ + ความคืบหน้า + หน้านี้ (เกมแสดงแถบภารกิจและปุ่มพากลับมาส่ง) · เปิดในแท็บเดิม ไม่ต้องสลับแท็บ
+  const back = `${location.origin}${location.pathname}#/station/${station?.id ?? 2}`
+  const url = token ? `${base}${base.includes('?') ? '&' : '?'}` + new URLSearchParams({
+    station: token, goal: `${minL}.${minT}`, have: `${lessons.length}.${timed}`, back,
+  }) : base
+
+  // กลับมาจากเกม (หรือเพิ่งครบระหว่างเปิดหน้านี้) → ติ๊กภารกิจเด้ง แล้วเลื่อนไปที่คำถามสุดท้ายให้เอง
+  const askRef = useRef(null)
+  const wasOk = useRef(playOk)
+  const [justMet, setJustMet] = useState(false)
+  useEffect(() => {
+    let came = false
+    try { came = sessionStorage.getItem(`src_gplay_${local.checkin_id}`) === '1' } catch { /* ignore */ }
+    const fresh = playOk && (!wasOk.current || came)
+    wasOk.current = playOk
+    if (!fresh) return
+    try { sessionStorage.removeItem(`src_gplay_${local.checkin_id}`) } catch { /* ignore */ }
+    setJustMet(true)
+    buzz([20, 60, 20])
+    const t = setTimeout(() => askRef.current?.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' }), 500)
+    return () => clearTimeout(t)
+  }, [playOk, local.checkin_id])
+  const opened = () => { try { sessionStorage.setItem(`src_gplay_${local.checkin_id}`, '1') } catch { /* ignore */ } }
 
   async function submit(e) {
     e.preventDefault()
@@ -666,22 +689,28 @@ function GameEvidence({ station, student, local, mine, onDone }) {
   return (
     <form className="card game-auto" onSubmit={submit}>
       <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
-      <h2>เล่นเกมได้เลย</h2>
-      <p className="muted">ระบบดูความคืบหน้าจากเกมให้เอง ไม่ต้องกรอกอะไร เล่นจบแต่ละบทแล้วกลับมาดูหน้านี้</p>
-      <a className={'btn primary block game-open' + (token ? '' : ' wait')} href={url} target="_blank" rel="noopener noreferrer"
-        aria-disabled={!token} onClick={(e) => { if (!token) e.preventDefault() }}>
-        {token ? 'เปิดเกม Bee Math' : 'กำลังเตรียมลิงก์เกม…'}
+      <h2>{playOk ? 'ครบภารกิจแล้ว เหลืออีกขั้นเดียว' : 'เล่นเกมได้เลย'}</h2>
+      {!playOk && (
+        <ol className="ga-steps">
+          <li className={heard ? 'done' : 'now'}>เปิดเกม Bee Math</li>
+          <li className={heard ? 'now' : ''}>เล่นให้ครบภารกิจ เกมนับให้เอง</li>
+          <li>กด "กลับไปส่ง" ในเกม แล้วส่งที่หน้านี้</li>
+        </ol>
+      )}
+      <a className={'btn block game-open' + (playOk ? '' : ' primary') + (token ? '' : ' wait')} href={url}
+        aria-disabled={!token} onClick={(e) => { if (!token) e.preventDefault(); else opened() }}>
+        {!token ? 'กำลังเตรียมลิงก์เกม…' : playOk ? 'กลับไปเล่นเกมต่อ' : heard ? 'เล่นเกมต่อ' : 'เปิดเกม Bee Math'}
       </a>
 
       <h3 className="ga-h">ภารกิจสถานีนี้</h3>
       <ul className="ga-missions" aria-live="polite">
-        <li className={lessonsOk ? 'met' : ''}>
+        <li className={lessonsOk ? 'met' + (justMet ? ' just' : '') : ''}>
           <span className="ga-hex" aria-hidden="true">{lessonsOk && <Check size={16} />}</span>
           <span className="ga-txt"><b>ผ่านบทเรียนในเกม {minL} บท</b>
             <small>{lastLesson ? `ล่าสุด: ${lastLesson}` : 'ยังไม่มีบทที่ผ่าน'}</small></span>
           <span className="ga-n mono">{Math.min(lessons.length, minL)}/{minL}</span>
         </li>
-        <li className={timedOk ? 'met' : ''}>
+        <li className={timedOk ? 'met' + (justMet ? ' just' : '') : ''}>
           <span className="ga-hex" aria-hidden="true">{timedOk && <Check size={16} />}</span>
           <span className="ga-txt"><b>หรือ ผึ้งเร่งรีบ ถูก {minT} ข้อ</b>
             <small>{timed ? `ดีที่สุดตอนนี้ ${timed} ข้อ` : 'อยู่ในแท็บฝึกฝนของเกม'}</small></span>
@@ -691,7 +720,7 @@ function GameEvidence({ station, student, local, mine, onDone }) {
       {!heard && token && <p className="muted ga-wait">ยังไม่ได้รับผลจากเกม ต้องเปิดเกมจากปุ่มด้านบนเท่านั้น ระบบจึงรู้ว่าเป็นของเรา</p>}
 
       {playOk && (
-        <fieldset className="gq ga-unsure">
+        <fieldset className={'gq ga-unsure' + (justMet ? ' just' : '')} ref={askRef}>
           <legend>ตอนนี้ยังไม่มั่นใจเรื่องไหน</legend>
           <div className="gl-chips">
             {UNSURE.map(([id, name]) => (

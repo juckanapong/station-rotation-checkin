@@ -1166,3 +1166,17 @@
 @media (prefers-reduced-motion: reduce) {
   .b-lane-band.glide, .b-lane-band.drop, .b-seg.arrive, .b-seg.leave { animation: none; }
 }
+
+/* Station 2: ลำดับ 3 ขั้น และตอนกลับมาจากเกมครบภารกิจ */
+.ga-steps { list-style: none; counter-reset: gs; margin: 4px 0 16px; padding: 0; display: grid; gap: 6px; }
+.ga-steps li { counter-increment: gs; display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); }
+.ga-steps li::before { content: counter(gs); flex: none; width: 26px; height: 29px; display: grid; place-items: center; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--cream-2); color: var(--ink); font-weight: 600; font-size: 14px; }
+.ga-steps li.now { color: var(--ink); font-weight: 600; }
+.ga-steps li.now::before { background: var(--honey); }
+.ga-steps li.done { text-decoration: line-through; text-decoration-color: var(--line-3); }
+.ga-steps li.done::before { background: var(--honey-soft); }
+.ga-missions li.met.just { animation: ga-met .7s var(--ease) .15s backwards; }
+@keyframes ga-met { from { transform: scale(.96); background: var(--cream); } 50% { transform: scale(1.02); } }
+.ga-unsure.just { animation: ga-ask .6s var(--ease) .6s backwards; }
+@keyframes ga-ask { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .ga-missions li.met.just, .ga-unsure.just { animation: none; } }
