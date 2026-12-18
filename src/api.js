@@ -1,8 +1,9 @@
 // ตัวเรียกฟังก์ชันในฐานข้อมูลแบบเบา สำหรับหน้านักเรียน (หน้าสถานีเรียกแค่ฟังก์ชันใน Supabase ไม่ใช้ล็อกอินหรือ realtime)
 // ส่งคำขอแบบเดียวกับ supabase.rpc() ของ @supabase/supabase-js แต่ไม่ต้องโหลดไลบรารีทั้งก้อน (~60 kB) ลงมือถือ
 // คืนค่า { data, error } รูปแบบเดียวกัน · หน้าครูและจอห้องเรียนยังใช้ไลบรารีเต็มใน src/supabase.js
-const url = import.meta.env.VITE_SUPABASE_URL
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY
+const env = import.meta.env || {} // ตอนรันทดสอบด้วย Node ไม่มี import.meta.env
+const url = env.VITE_SUPABASE_URL
+const key = env.VITE_SUPABASE_ANON_KEY
 
 export const configured = Boolean(url && key)
 

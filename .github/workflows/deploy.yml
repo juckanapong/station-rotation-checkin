@@ -24,6 +24,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # ทดสอบก่อน: ถ้ามีอะไรพัง (SQL, ตรวจสมการ, รายชื่อ ฯลฯ) จะไม่ deploy หน้าเว็บที่ใช้ในห้องเรียน
+      - run: npm test
       - run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}

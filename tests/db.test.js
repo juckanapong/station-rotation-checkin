@@ -1,0 +1,280 @@
+// ทดสอบไฟล์ SQL จริงทุกไฟล์ใน supabase/ บน Postgres จำลอง (PGlite ไม่ต้องต่อเน็ต)
+//   1) ติดตั้งใหม่ด้วย schema.sql ไฟล์เดียว  2) ฐานข้อมูลโดนรีเซ็ตครึ่งทางแล้วซ่อมด้วย repair_all.sql
+//   3) ตรวจสมการในหน้าเว็บกับใน SQL ให้ผลตรงกัน  4) จำลองคาบเรียนเต็ม 3 รอบ 6 คน
+// ถ้ามีโฟลเดอร์เกม Bee-math อยู่ข้าง ๆ (หรือตั้ง BEE_MATH_DIR) จะใช้ js/station.js ของเกมจริงส่งผล
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import vm from 'node:vm'
+import { PGlite } from '@electric-sql/pglite'
+import { checkEquation } from '../src/equation.js'
+import { teacherNeeds } from '../src/needs.js'
+import { sessionSummary } from '../src/summary.js'
+import { stationTable, groupAtS1 } from '../src/table1.js'
+import { checkDb } from '../src/health.js'
+
+const SQL = new URL('../supabase/', import.meta.url)
+const read = (f) => fs.readFileSync(new URL(f, SQL), 'utf8').replace(/create extension[^;]*;/gi, '')
+const MIGRATIONS = ['schema.sql', 'migrate_auto_advance.sql', 'migrate_fix_bugs.sql', 'migrate_game_station.sql',
+  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql']
+
+// สิ่งที่ Supabase มีให้อยู่แล้ว: role anon/authenticated, auth.jwt(), publication realtime
+async function newDb(files) {
+  const db = new PGlite()
+  await db.exec(`create role anon; create role authenticated; create schema auth;
+    create table auth.cur (j jsonb); insert into auth.cur values ('{}');
+    create function auth.jwt() returns jsonb language sql as $$ select j from auth.cur $$;
+    create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
+    create publication supabase_realtime;`)
+  for (const f of files) await db.exec(read(f))
+  return db
+}
+
+// ทำตัวเหมือน supabase.rpc() เพื่อส่งให้ checkDb ของหน้าครู
+const rpcOf = (db) => ({
+  rpc: async (fn, args = {}) => {
+    const keys = Object.keys(args)
+    try {
+      const r = await db.query(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) r`, keys.map((k) => args[k]))
+      return { data: r.rows[0].r, error: null }
+    } catch (e) {
+      const missing = /does not exist/.test(e.message)
+      return { data: null, error: { message: e.message, code: missing ? 'PGRST202' : 'P0001' } }
+    }
+  },
+})
+const healthOf = async (db) => checkDb(rpcOf(db), {
+  stations: (await db.query(`select * from stations`)).rows,
+  questions: (await db.query(`select * from exit_ticket_questions where active`)).rows,
+})
+
+test('ติดตั้งใหม่ด้วย schema.sql ไฟล์เดียว ได้ฐานข้อมูลรุ่นล่าสุดครบ', async () => {
+  const db = await newDb(['schema.sql'])
+  const st = (await db.query(`select id, evidence_kind from stations order by id`)).rows.map((r) => r.evidence_kind)
+  assert.deepEqual(st, ['balance', 'game', 'exit_ticket'])
+  assert.deepEqual(await healthOf(db), { ok: true, issues: [] })
+})
+
+test('รันไฟล์ migrate ทุกไฟล์ต่อกัน แล้วรันซ้ำอีกรอบก็ไม่พัง', async () => {
+  const db = await newDb(MIGRATIONS)
+  for (const f of MIGRATIONS.slice(1)) await db.exec(read(f))
+  assert.deepEqual(await healthOf(db), { ok: true, issues: [] })
+})
+
+test('ฐานข้อมูลโดนรีเซ็ตครึ่งทาง: หน้าครูเตือน แล้ว repair_all.sql ซ่อมได้ (รันซ้ำได้)', async () => {
+  const db = await newDb(MIGRATIONS)
+  // เคยเกิดจริง: รัน schema.sql ส่วนแรกซ้ำ ตารางถูกสร้างใหม่ แต่ไม่ถึงส่วน Station 2/3
+  const full = read('schema.sql')
+  const cut = full.indexOf('-- ===== Station 2 แบบฟอร์มเกม')
+  assert.ok(cut > 0, 'ไม่พบหัวข้อ Station 2 ใน schema.sql (ถ้าเปลี่ยนหัวข้อ ให้แก้การทดสอบนี้ด้วย)')
+  await db.exec(full.slice(0, cut))
+  const broken = await healthOf(db)
+  assert.equal(broken.ok, false)
+  assert.ok(broken.issues.some((m) => /Station 2/.test(m)), broken.issues.join(' | '))
+  await db.exec(read('repair_all.sql')); await db.exec(read('repair_all.sql'))
+  assert.deepEqual(await healthOf(db), { ok: true, issues: [] })
+})
+
+test('ตรวจสมการ: หน้าเว็บกับฐานข้อมูลตัดสินตรงกัน', async () => {
+  const db = await newDb(MIGRATIONS)
+  const cases = [
+    ['2x + 3 = 11', '4'], ['2x + 3 = 11', '5'], ['2(x + 3) = 14', '4'], ['3a − 4 = 11', '5'], ['x/2 = 1.5', '3'],
+    ['x = 4', '4'], ['4 = x', '4'], ['2x + 3 = 11', 'สี่'], ['2x + 3 = 11', '1/2'], ['2x + 3y = 11', '4'],
+    ['2x+3=11; drop table students', '4'], ['x2 = 8', '4'], ['(x+1)2 = 8', '3'], ['5 - x = -2', '7'],
+    ['0.5x + 1 = 3', '4'], ['2x = 3', '1.5'], ['x / 0 = 1', '1'], ['2x + 3 == 11', '4'], ['3 ÷ x = 1', '3'], ['2 × x = 8', '4'],
+  ]
+  for (const [eq, x] of cases) {
+    const sql = (await db.query(`select public._eq_check($1, $2) r`, [eq, x])).rows[0].r
+    assert.equal(checkEquation(eq, x).status, sql, `${eq} , x = ${x}`)
+  }
+})
+
+// ---------------- คาบเรียนเต็ม 3 รอบ ----------------
+const GAME_DIR = process.env.BEE_MATH_DIR || new URL('../../Bee-math/', import.meta.url).pathname
+const hasGame = fs.existsSync(`${GAME_DIR}/js/station.js`)
+
+test(`คาบเรียนเต็ม 3 รอบ 6 คน${hasGame ? ' (ใช้ station.js ของเกมจริง)' : ''}`, async (t) => {
+  const db = await newDb(MIGRATIONS)
+  const q = async (s, p) => (await db.query(s, p)).rows
+  const one = async (s, p) => (await q(s, p))[0]?.r
+  const fails = async (s, p, re) => {
+    try { await q(s, p) } catch (e) { if (re) assert.match(e.message, re); return e.message }
+    assert.fail('ควรถูกปฏิเสธ: ' + s)
+  }
+
+  await q(`insert into teachers (email) values ('t@school.th') on conflict do nothing`)
+  await q(`update auth.cur set j = '{"email":"t@school.th"}'`)
+  assert.equal(await one(`select is_teacher() r`), true)
+  await q(`delete from students`)
+  for (const [n, name, g] of [[1, 'มายด์', 1], [2, 'ฟ้า', 1], [3, 'ใบเตย', 2], [4, 'เจ', 2], [5, 'ภูมิ', 3], [6, 'ก้อง', 3]])
+    await q(`insert into students (number,name,group_no) values ($1,$2,$3)`, [n, name, g])
+  const S = Object.fromEntries((await q(`select id, name, group_no from students`)).map((s) => [s.name, s]))
+  await q(`update stations set rules = coalesce(rules,'{}'::jsonb) || '{"min_lessons":2,"min_timed":8}' where id = 2`)
+  await q(`select teacher_new_session('คาบทดสอบ')`)
+  const sid = (await q(`select id from class_sessions order by created_at desc limit 1`))[0].id
+
+  const codesOf = async (r) => Object.fromEntries((await q(`select station_id, code from station_codes where session_id=$1 and round=$2`, [sid, r])).map((c) => [c.station_id, c.code]))
+  const nextRound = async () => { await q(`select teacher_next_round($1)`, [sid]); return (await q(`select current_round from class_sessions where id=$1`, [sid]))[0].current_round }
+  const qs = await q(`select id, label, position, kind, answer, correct_index, hint from exit_ticket_questions where active order by position, id`)
+  const answers = (wrongLabels = []) => Object.fromEntries(qs.map((x) => {
+    const bad = wrongLabels.includes(x.label ?? String(x.position))
+    return [x.id, x.kind === 'number' ? String(Number(x.answer) + (bad ? 1 : 0)) : String(bad ? (x.correct_index + 1) % 2 : x.correct_index)]
+  }))
+
+  // เกมส่งผล: ใช้ station.js ของเกมจริงถ้ามี ไม่มีก็เรียก game_report ตรง ๆ แบบเดียวกับที่เกมส่ง
+  function openGame(token) {
+    const store = {}
+    if (!hasGame) return { store, report: (kind, node, passed, score, total) => q(`select game_report($1,$2,$3,$4,$5,$6)`, [token, kind, node, passed, score, total ?? null]) }
+    const ctx = {
+      location: { search: `?station=${token}`, pathname: '/Bee-math/', hash: '' }, history: { replaceState() {} },
+      localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v) }, removeItem: (k) => { delete store[k] } },
+      window: { BEEMATH_CONFIG: { stationUrl: 'https://x.supabase.co', stationKey: 'k' }, addEventListener() {} },
+      fetch: async (url, opt) => {
+        const b = JSON.parse(opt.body)
+        const r = await one(`select game_report($1,$2,$3,$4,$5,$6) r`, [b.p_token, b.p_kind, b.p_node, b.p_passed, b.p_score, b.p_total])
+        return { status: 200, ok: true, json: async () => r }
+      },
+      setTimeout: () => 0, clearTimeout() {}, URLSearchParams, JSON, Date, Number, showToast() {}, UI: { view: 'result' }, console,
+    }
+    vm.createContext(ctx)
+    vm.runInContext(fs.readFileSync(`${GAME_DIR}/js/station.js`, 'utf8') + ';globalThis.R=stationReport;', ctx)
+    return { store, report: async (...a) => { ctx.R(...a); await new Promise((r) => setTimeout(r, 50)) } }
+  }
+
+  const checkIn = async (name, st, code) => one(`select student_check_in($1,$2,$3) r`, [S[name].id, st, code])
+  let s1checked = false
+  async function doStation(name, st, code, how = 'ok') {
+    const s = S[name]; const cid = (await checkIn(name, st, code)).checkin_id
+    if (st === 1) {
+      if (!s1checked) {
+        s1checked = true
+        await fails(`select student_submit_evidence($1,$2,$3,'ข้อความอิสระ',null)`, [cid, s.id, code], /สมการจากตาชั่ง/)
+        await fails(`select student_submit_balance($1,$2,$3,'x = 4','4','เอา 3 ออกทั้งสองข้าง','same')`, [cid, s.id, code], /ไม่ใช่แค่ x = คำตอบ/)
+        await fails(`select student_submit_balance($1,$2,$3,'2x + 3 = 11','5','เอา 3 ออกทั้งสองข้าง','same')`, [cid, s.id, code], /ยังไม่สมดุล/)
+        await fails(`select student_submit_balance($1,$2,$3,'2x + 3 = 11','4','','same')`, [cid, s.id, code], /ทำอะไรกับตาชั่ง/)
+        await fails(`select student_submit_balance($1,$2,$3,'2x + 3 = 11','4','เอา 3 ออกทั้งสองข้าง','zzz')`, [cid, s.id, code], /ยังไม่มั่นใจ/)
+        await fails(`select student_submit_balance($1,$2,$3,'2x+3=11; drop table students','4','เอา 3 ออก','same')`, [cid, s.id, code], /อ่านสมการไม่ได้/)
+        assert.equal((await q(`select status from checkins where id=$1`, [cid]))[0].status, 'in_progress')
+      }
+      await q(`select student_submit_balance($1,$2,$3,'2(x + 3) = 14','4','เอา 6 ออกทั้งสองข้าง แล้วแบ่งเป็น 2 ส่วน',$4)`,
+        [cid, s.id, code, ['มายด์', 'ใบเตย', 'ภูมิ'].includes(name) ? 'same' : 'none'])
+    }
+    if (st === 2) {
+      const { token } = await one(`select student_game_link($1,$2,$3) r`, [cid, s.id, code])
+      const g = openGame(token)
+      await g.report('lesson', 'u1l1', true, 6, 6)
+      if (how === 'slow') return cid
+      await fails(`select student_submit_game_auto($1,$2,$3,'bar')`, [cid, s.id, code], /ยังส่งผลไม่ถึงเกณฑ์/)
+      await g.report('lesson', 'u1l1', true, 6, 6) // บทเดิมซ้ำ ไม่นับเพิ่ม
+      await g.report('lesson', 'u1l2', false, 2, 6) // ไม่ผ่าน ไม่นับ
+      await g.report('lesson', 'u1l2', true, 6, 6)
+      await g.report('timed', null, true, 5)
+      await q(`select student_submit_game_auto($1,$2,$3,'bar')`, [cid, s.id, code])
+      await g.report('lesson', 'u1l3', true, 6, 6)
+      if (hasGame) assert.equal(g.store['beemath-station'], undefined, 'เกมควรเลิกส่งผลหลังผ่านแล้ว')
+    }
+    if (st === 3) {
+      if (how === 'stuck') {
+        for (let i = 0; i < 2; i++) await q(`select student_submit_exit_ticket($1,$2,$3,$4,'cut')`, [cid, s.id, code, answers([qs[1], qs[2]].map((x) => x.label ?? String(x.position)))])
+        return cid
+      }
+      await q(`select student_submit_exit_ticket($1,$2,$3,$4,'cut')`, [cid, s.id, code, answers()])
+    }
+    return cid
+  }
+  const statusOf = async (name, st) => (await q(`select status, details from checkins where session_id=$1 and student_id=$2 and station_id=$3`, [sid, S[name].id, st]))[0]
+  const session = async () => (await q(`select * from class_sessions where id=$1`, [sid]))[0]
+  const needsAt = async (minsIn) => {
+    const s = await session()
+    const checkins = await q(`select * from checkins where session_id=$1`, [sid])
+    const byKey = Object.fromEntries(checkins.map((c) => [`${c.student_id}-${c.station_id}`, c]))
+    const startMs = new Date(s.round_started_at).getTime()
+    return teacherNeeds({ active: await q(`select * from students where active`), byKey, checkins, round: s.current_round,
+      running: s.status === 'running', startMs, minutes: s.round_minutes, now: startMs + minsIn * 60000, questions: qs })
+  }
+  const has = (N, kind, name) => N.some((n) => n.kind === kind && n.student?.name === name)
+  const summary = async () => sessionSummary({ students: await q(`select * from students`), checkins: await q(`select * from checkins where session_id=$1`, [sid]),
+    questions: qs, answers: await q(`select * from exit_ticket_answers`), session: await session() })
+  const hive = async (name) => (await one(`select student_context($1) r`, [S[name].id])).group
+  const approve = (name, st) => q(`update checkins set status='passed', approved_by_teacher=true, completed_at=now() where session_id=$1 and student_id=$2 and station_id=$3`, [sid, S[name].id, st])
+
+  let C
+  await t.test('รอบที่ 1', async () => {
+    assert.equal(await nextRound(), 1); C = await codesOf(1)
+    assert.equal(Object.keys(C).length, 3)
+    await fails(`select student_check_in($1,2,$2)`, [S['มายด์'].id, C[2]]) // กลุ่ม 1 เข้าผิดสถานี
+    await fails(`select student_check_in($1,1,'0000')`, [S['มายด์'].id]) // รหัสผิด
+    await doStation('มายด์', 1, C[1]); await doStation('ฟ้า', 1, C[1])
+    assert.equal((await statusOf('มายด์', 1)).status, 'passed')
+
+    const s = await session()
+    const g = groupAtS1(s.current_round, s.status === 'running')
+    assert.equal(g, 1)
+    const tb = stationTable({ students: await q(`select * from students`), checkins: await q(`select * from checkins where session_id=$1`, [sid]), group: g })
+    assert.equal(tb.passed, 2); assert.equal(tb.equations.length, 1); assert.equal(tb.prompts[0].id, 'same')
+
+    await doStation('ใบเตย', 2, C[2])
+    const g2 = (await statusOf('ใบเตย', 2)).details
+    assert.deepEqual(g2.lessons, ['u1l1', 'u1l2']); assert.equal(g2.source, 'auto')
+    await doStation('เจ', 2, C[2], 'slow')
+    await doStation('ภูมิ', 3, C[3]); await doStation('ก้อง', 3, C[3], 'stuck')
+    assert.equal((await statusOf('ก้อง', 3)).details.attempts, 2)
+    const N = await needsAt(10)
+    assert.ok(has(N, 'stuck', 'ก้อง')); assert.ok(has(N, 'slow', 'เจ'))
+    assert.deepEqual((await hive('มายด์')).map((m) => m.passed), [[1], [1]])
+  })
+
+  await t.test('รอบที่ 2 (เปลี่ยนรอบเองเมื่อหมดเวลา)', async () => {
+    await q(`update class_sessions set round_started_at = now() - interval '16 minutes' where id=$1`, [sid])
+    await q(`update auth.cur set j='{}'`); await q(`select auto_advance()`); await q(`update auth.cur set j='{"email":"t@school.th"}'`)
+    assert.equal((await session()).current_round, 2)
+    const C1 = C; C = await codesOf(2)
+    assert.notDeepEqual(C, C1)
+    await fails(`select student_check_in($1,2,$2)`, [S['มายด์'].id, C1[2]], /รหัสสถานีไม่ถูกต้อง/)
+    await checkIn('มายด์', 1, C1[1]) // กลับเข้าสถานีที่เคยเช็คอินด้วยรหัสเดิมได้ (เผื่อเปลี่ยนเครื่อง)
+    const again = await checkIn('มายด์', 1, C1[1]) // เช็คอินซ้ำ (เน็ตหลุดแล้วกดอีกครั้ง) ไม่เกิดรายการใหม่
+    assert.equal((await q(`select count(*)::int n from checkins where session_id=$1 and student_id=$2 and station_id=1`, [sid, S['มายด์'].id]))[0].n, 1)
+    assert.ok(again.checkin_id)
+    await doStation('มายด์', 2, C[2])
+    await doStation('ใบเตย', 3, C[3]); await doStation('เจ', 3, C[3])
+    await doStation('ภูมิ', 1, C[1])
+    let N = await needsAt(5)
+    assert.ok(has(N, 'late', 'ฟ้า') && has(N, 'late', 'ก้อง'))
+    assert.ok(has(N, 'behind', 'เจ') && has(N, 'behind', 'ก้อง'))
+    assert.equal(N[0].level, 'urgent')
+    const sm = await summary()
+    assert.ok(sm.follow.some((f) => f.student.name === 'ก้อง' && f.missing.some((m) => m.st === 3 && m.state === 'progress')))
+    await approve('ก้อง', 3)
+    await doStation('ก้อง', 1, C[1]); await doStation('ฟ้า', 2, C[2])
+    N = await needsAt(6)
+    assert.ok(!has(N, 'late', 'ฟ้า') && !has(N, 'behind', 'ก้อง'))
+  })
+
+  await t.test('รอบที่ 3 และจบคาบ', async () => {
+    assert.equal(await nextRound(), 3); C = await codesOf(3)
+    await doStation('มายด์', 3, C[3]); await doStation('ฟ้า', 3, C[3])
+    await doStation('ใบเตย', 1, C[1])
+    await approve('เจ', 2)
+    await doStation('เจ', 1, C[1])
+    await doStation('ภูมิ', 2, C[2]); await doStation('ก้อง', 2, C[2])
+    for (const n of ['มายด์', 'ใบเตย', 'ภูมิ']) assert.ok((await hive(n)).every((m) => m.passed.length === 3), n)
+    assert.equal((await needsAt(10)).filter((n) => n.student).length, 0)
+
+    await q(`select teacher_end_session($1)`, [sid])
+    const token = (await q(`select game_token from checkins where session_id=$1 and status='passed' and station_id=2 limit 1`, [sid]))[0].game_token
+    const after = await one(`select game_report($1,'lesson','u2l1',true,6,6) r`, [token])
+    assert.ok(['session_closed', 'already_passed'].includes(after.reason), after.reason)
+    assert.equal((await q(`select count(*)::int n from checkins where session_id=$1 and status='passed'`, [sid]))[0].n, 18)
+    const sm = await summary()
+    assert.equal(sm.complete, 6); assert.equal(sm.follow.length, 0); assert.equal(sm.approved.length, 2)
+    assert.ok(sm.reteach.length >= 2)
+    assert.ok(sm.perQ.every((p) => p.n === 6))
+  })
+
+  await t.test('สิทธิ์: คนนอก (anon) อ่านตาราง checkins ตรง ๆ ไม่ได้', async () => {
+    await q(`set role anon`)
+    const rows = await q(`select * from checkins`).catch((e) => e)
+    await q(`reset role`)
+    assert.ok(rows instanceof Error || rows.length === 0)
+  })
+})
