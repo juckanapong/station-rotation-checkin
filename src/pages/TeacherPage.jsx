@@ -116,20 +116,39 @@ async function loadSession(sessionId) {
   return { checkins: c.data, codes: k.data, answers }
 }
 
+// ห้องที่ครูเลือก: เลือกเองในหน้านี้ › ห้องที่กำลังเรียนอยู่ › ห้องที่เลือกไว้ครั้งก่อน › ห้องแรก
+// legacy = ฐานข้อมูลยังไม่ได้รัน migrate_classrooms.sql (ไม่มีตาราง classrooms) → ทำงานแบบห้องเดียวเหมือนเดิม
 function useTeacherData() {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
   const timer = useRef(null)
+  const [saved, setSaved] = useLocal('src_classroom', null)
+  const [picked, setPicked] = useState(null)
+  const want = useRef({ picked: null, saved })
+  want.current = { picked, saved }
 
   const load = useCallback(async () => {
-    const [ses, stu, sta, q] = await Promise.all([
-      supabase.from('class_sessions').select('*').order('created_at', { ascending: false }).limit(1),
-      supabase.from('students').select('*').order('group_no').order('number'),
+    const [rooms, act, sta, q] = await Promise.all([
+      supabase.from('classrooms').select('*').order('id'),
+      supabase.from('class_sessions').select('*').neq('status', 'ended').order('created_at', { ascending: false }).limit(1),
       supabase.from('stations').select('*').order('id'),
       supabase.from('exit_ticket_questions').select('*').eq('active', true).order('position'),
     ])
-    const e = ses.error || stu.error || sta.error || q.error
+    const e = act.error || sta.error || q.error
     if (e) { setErr(errMsg(e)); return }
+    const legacy = Boolean(rooms.error)
+    const classrooms = legacy ? [] : rooms.data
+    const activeSession = act.data[0] || null
+    const has = (id) => id != null && classrooms.some((r) => r.id === id)
+    const { picked: p, saved: sv } = want.current
+    const room = legacy ? null
+      : has(p) ? p : has(activeSession?.classroom_id) ? activeSession.classroom_id : has(sv) ? sv : classrooms[0]?.id ?? null
+
+    let sq = supabase.from('class_sessions').select('*').order('created_at', { ascending: false }).limit(1)
+    let tq = supabase.from('students').select('*').order('group_no').order('number')
+    if (room != null) { sq = sq.eq('classroom_id', room); tq = tq.eq('classroom_id', room) }
+    const [ses, stu] = await Promise.all([sq, tq])
+    if (ses.error || stu.error) { setErr(errMsg(ses.error || stu.error)); return }
     const session = ses.data[0] || null
     let checkins = [], codes = [], answers = []
     if (session) {
@@ -138,7 +157,10 @@ function useTeacherData() {
       ;({ checkins, codes, answers } = r)
     }
     setErr('')
-    setD({ session, students: stu.data, stations: sta.data, questions: q.data, checkins, codes, answers })
+    setD({ session, students: stu.data, stations: sta.data, questions: q.data, checkins, codes, answers,
+      legacy, classrooms, room, classroom: classrooms.find((r) => r.id === room) || null,
+      // คาบที่ยังเปิดอยู่ของห้องอื่น (สอนได้ทีละห้อง)
+      elsewhere: activeSession && room != null && activeSession.classroom_id !== room ? activeSession : null })
   }, [])
 
   const reloadSoon = useCallback(() => {
@@ -149,18 +171,26 @@ function useTeacherData() {
   useEffect(() => {
     load()
     const ch = supabase.channel('teacher-dashboard')
-    ;['checkins', 'class_sessions', 'station_codes', 'students'].forEach((table) =>
+    ;['checkins', 'class_sessions', 'station_codes', 'students', 'classrooms'].forEach((table) =>
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, reloadSoon))
     ch.subscribe()
     const poll = setInterval(load, 15000) // สำรองกรณี realtime หลุด
     return () => { supabase.removeChannel(ch); clearInterval(poll); clearTimeout(timer.current) }
   }, [load, reloadSoon])
 
-  return { d, err, reload: load }
+  // เปลี่ยนห้อง: จำไว้ใช้ครั้งหน้า แล้วโหลดใหม่ทันที
+  const pickRoom = useCallback((id) => {
+    want.current = { picked: id, saved: id }
+    setPicked(id); setSaved(id)
+    setD((x) => (x ? { ...x, room: id } : x))
+    load()
+  }, [load, setSaved])
+
+  return { d, err, reload: load, pickRoom }
 }
 
 function Dashboard({ email }) {
-  const { d, err, reload } = useTeacherData()
+  const { d, err, reload, pickRoom } = useTeacherData()
   const [tab, setTab] = useState('dash')
   const [toast, toastNode] = useToast()
 
@@ -189,11 +219,12 @@ function Dashboard({ email }) {
       <main className="b-main">
         {err && <div className="alert">{err}</div>}
         {d && <DbHealth d={d} reload={reload} />}
+        {d && !d.legacy && <RoomBar d={d} pickRoom={pickRoom} reload={reload} toast={toast} />}
         {!d ? <Skeleton className="panel" rows={[40, 90, 75, 60]} label="กำลังโหลดข้อมูล" />
-          : tab === 'dash' ? <DashView d={d} reload={reload} toast={toast} onRoster={() => setTab('students')} />
-          : tab === 'summary' ? <SummaryView d={d} toast={toast} />
-          : tab === 'table1' ? <TableView d={d} reload={reload} toast={toast} />
-          : <StudentsView students={d.students} reload={reload} />}
+          : tab === 'dash' ? <DashView key={d.room ?? 'one'} d={d} reload={reload} toast={toast} onRoster={() => setTab('students')} />
+          : tab === 'summary' ? <SummaryView key={d.room ?? 'one'} d={d} toast={toast} />
+          : tab === 'table1' ? <TableView key={d.room ?? 'one'} d={d} reload={reload} toast={toast} />
+          : <StudentsView d={d} students={d.students} reload={reload} pickRoom={pickRoom} toast={toast} />}
       </main>
       {toastNode}
     </div>
@@ -225,6 +256,49 @@ function DbHealth({ d, reload }) {
       </div>
       <button className="btn" disabled={busy} onClick={again}>{busy ? 'กำลังตรวจ…' : 'รันแล้ว ตรวจอีกครั้ง'}</button>
     </section>
+  )
+}
+
+// แถบเลือกห้องเรียน: ทุกแท็บแสดงข้อมูลของห้องที่เลือก · จุดเขียว = ห้องที่กำลังเรียนอยู่
+function RoomBar({ d, pickRoom, reload, toast }) {
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const liveRoom = d.elsewhere ? d.elsewhere.classroom_id : d.session && d.session.status !== 'ended' ? d.room : null
+  async function add(e) {
+    e.preventDefault()
+    const n = name.trim()
+    if (!n) return
+    if (d.classrooms.some((r) => r.name === n)) { setMsg(`มีห้อง ${n} อยู่แล้ว`); return }
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.from('classrooms').insert({ name: n }).select().single()
+    setBusy(false)
+    if (error) { setMsg(errMsg(error)); return }
+    setName(''); setAdding(false)
+    toast(`เพิ่มห้อง ${n} แล้ว วางรายชื่อนักเรียนของห้องนี้ได้เลย`)
+    pickRoom(data.id)
+    reload()
+  }
+  return (
+    <nav className="b-rooms" aria-label="ห้องเรียน">
+      <span className="b-rooms-lbl">ห้อง</span>
+      {d.classrooms.map((r) => (
+        <button key={r.id} type="button" className={r.id === d.room ? 'on' : ''} aria-pressed={r.id === d.room} onClick={() => r.id !== d.room && pickRoom(r.id)}>
+          {r.name}{r.id === liveRoom && <i className="b-rooms-live" title="กำลังเรียนอยู่" aria-label="กำลังเรียนอยู่" />}
+        </button>
+      ))}
+      {adding ? (
+        <form className="b-rooms-add" onSubmit={add}>
+          <input autoFocus value={name} maxLength={40} onChange={(e) => { setName(e.target.value); setMsg('') }} placeholder="เช่น ม.1/3" aria-label="ชื่อห้องใหม่" />
+          <button className="btn primary small" disabled={busy || !name.trim()}>เพิ่ม</button>
+          <button type="button" className="btn ghost small" onClick={() => { setAdding(false); setName(''); setMsg('') }}>ยกเลิก</button>
+        </form>
+      ) : (
+        <button type="button" className="b-rooms-new" onClick={() => setAdding(true)}>+ เพิ่มห้อง</button>
+      )}
+      {msg && <span className="b-rooms-msg" role="alert">{msg}</span>}
+    </nav>
   )
 }
 
@@ -284,7 +358,15 @@ function DashView({ d, reload, toast, onRoster }) {
     else if (okText) toast(okText)
     reload()
   }
-  const newSession = () => run(() => supabase.rpc('teacher_new_session', { p_title: null }), 'เริ่มคาบใหม่แล้ว')
+  const roomName = d.classroom?.name
+  const otherName = d.elsewhere ? d.classrooms.find((r) => r.id === d.elsewhere.classroom_id)?.name || 'ห้องอื่น' : null
+  const [askNew, setAskNew] = useState(false) // ยืนยันเริ่มคาบใหม่ ทั้งที่ห้องอื่นยังเปิดคาบอยู่
+  const newSession = () => {
+    if (d.elsewhere && !askNew) { setAskNew(true); return }
+    setAskNew(false)
+    return run(() => supabase.rpc('teacher_new_session', d.legacy ? { p_title: null } : { p_title: null, p_classroom_id: d.room }),
+      roomName ? `เริ่มคาบใหม่ของ ${roomName} แล้ว` : 'เริ่มคาบใหม่แล้ว')
+  }
   const nextRound = () => run(() => supabase.rpc('teacher_next_round', { p_session_id: session.id }), `เริ่มรอบที่ ${round + 1} แล้ว รหัสใหม่ขึ้นบนจอห้องเรียน`)
   const endSession = () => run(() => supabase.rpc('teacher_end_session', { p_session_id: session.id }), 'จบคาบแล้ว')
 
@@ -369,7 +451,7 @@ function DashView({ d, reload, toast, onRoster }) {
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `station-rotation-${new Date().toLocaleDateString('sv-SE')}.csv`
+    a.download = `station-rotation-${roomName ? roomName.replace(/[\\/:*?"<>|\s]+/g, '-') + '-' : ''}${new Date().toLocaleDateString('sv-SE')}.csv`
     a.click()
     URL.revokeObjectURL(a.href)
     toast(`ดาวน์โหลดไฟล์ ${a.download} แล้ว`)
@@ -413,7 +495,9 @@ function DashView({ d, reload, toast, onRoster }) {
           )}
           {!running && <p className="b-lead">{lead}</p>}
           <div className="b-actions">
-            {(!session || status === 'ended') && <button className="btn primary" disabled={busy} onClick={newSession}>เริ่มคาบใหม่</button>}
+            {(!session || status === 'ended') && (askNew
+              ? <><span className="muted">คาบของ {otherName} จะจบ ยืนยันไหม?</span><button className="btn primary" disabled={busy} onClick={newSession}>เริ่มคาบ {roomName}</button><button className="btn" onClick={() => setAskNew(false)}>ยกเลิก</button></>
+              : <button className="btn primary" disabled={busy} onClick={newSession}>{roomName ? `เริ่มคาบใหม่ ${roomName}` : 'เริ่มคาบใหม่'}</button>)}
             {session && status !== 'ended' && round < 3 && (
               <button className="btn primary" disabled={busy} onClick={nextRound}>
                 {round === 0 ? 'เริ่มรอบที่ 1' : `ข้ามไปรอบที่ ${round + 1}`}
@@ -426,6 +510,7 @@ function DashView({ d, reload, toast, onRoster }) {
             <button className="btn ghost" onClick={exportCsv} disabled={!session}>ดาวน์โหลด CSV</button>
           </div>
           {msg && <div className="alert" role="alert">{msg}</div>}
+          {d.elsewhere && <p className="b-ready">ตอนนี้ {otherName} กำลังเรียนอยู่ (สอนได้ทีละห้อง) · เลือก {otherName} ที่แถบห้องด้านบนเพื่อดูคาบนั้น</p>}
           {!running && round === 0 && <Ready students={students} onRoster={onRoster} />}
         </div>
 
@@ -768,7 +853,9 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload,
 
 // ---------------------------------------------------------------------
 
-function StudentsView({ students, reload }) {
+function StudentsView({ d, students, reload, pickRoom, toast }) {
+  const room = d.room // null = ฐานข้อมูลห้องเดียวแบบเดิม
+  const roomName = d.classroom?.name
   const [bulk, setBulk] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
@@ -793,10 +880,13 @@ function StudentsView({ students, reload }) {
     if (replace && !confirmReplace) { setConfirmReplace(true); return }
     setBusy(true); setMsg('')
     if (replace) {
-      const del = await supabase.from('students').delete().gte('id', 0)
+      // แทนที่เฉพาะรายชื่อของห้องนี้ ห้องอื่นไม่เกี่ยว
+      const del = room != null
+        ? await supabase.from('students').delete().eq('classroom_id', room)
+        : await supabase.from('students').delete().gte('id', 0)
       if (del.error) { setBusy(false); setConfirmReplace(false); setMsg(errMsg(del.error)); return }
     }
-    const { error } = await supabase.from('students').insert(p.rows)
+    const { error } = await supabase.from('students').insert(room != null ? p.rows.map((r) => ({ ...r, classroom_id: room })) : p.rows)
     setBusy(false); setConfirmReplace(false)
     if (error) setMsg(errMsg(error)); else { setBulk(''); setMsg(`เพิ่ม ${p.rows.length} คนแล้ว · กลุ่ม 1–3: ${p.sizes.join(' / ')} คน`); reload() }
   }
@@ -804,7 +894,8 @@ function StudentsView({ students, reload }) {
   return (
     <section className="b-bottom">
       <div className="panel">
-        <div className="b-panel-head"><h2>รายชื่อนักเรียน ({students.length} คน)</h2></div>
+        <div className="b-panel-head"><h2>รายชื่อนักเรียน{roomName ? ` ${roomName}` : ''} ({students.length} คน)</h2></div>
+        {students.length === 0 && <p className="muted">ยังไม่มีรายชื่อ{roomName ? `ของ ${roomName}` : ''} วางรายชื่อที่ช่องด้านขวาได้เลย</p>}
         <div className="scroll">
           <table className="roster">
             <thead><tr><th>เลขที่</th><th>ชื่อ</th><th>กลุ่ม</th><th>ใช้งาน</th><th></th></tr></thead>
@@ -816,7 +907,7 @@ function StudentsView({ students, reload }) {
       </div>
       <div className="b-side">
         <div className="panel">
-          <h2>เพิ่มหลายคนพร้อมกัน</h2>
+          <h2>เพิ่มหลายคนพร้อมกัน{roomName ? ` · ${roomName}` : ''}</h2>
           <p className="muted small">วางรายชื่อบรรทัดละ 1 คน (คัดลอกจาก Excel, Sheets หรือ LINE ได้) ใส่แค่ชื่อก็ได้ ระบบเรียงเลขที่และแบ่ง 3 กลุ่มให้เอง หรือใส่ <code>เลขที่,ชื่อ,กลุ่ม</code> เพื่อกำหนดเอง</p>
           <textarea rows={10} value={bulk} onChange={(e) => { setBulk(e.target.value); setConfirmReplace(false) }} aria-label="รายชื่อที่จะเพิ่ม" placeholder={'ด.ช.สมชาย ใจดี\nด.ญ.สมหญิง รักเรียน\n\nหรือ 1,ด.ช.สมชาย ใจดี,1'} />
           {preview && (preview.errors.length
@@ -837,11 +928,61 @@ function StudentsView({ students, reload }) {
               <button className="btn danger" disabled={busy || !preview || preview.errors.length > 0} onClick={() => importBulk(true)}>แทนที่รายชื่อทั้งหมด</button>
             )}
           </div>
-          <p className="muted small">"แทนที่ทั้งหมด" จะลบรายชื่อเดิมและผลเช็คอินของรายชื่อเดิมด้วย</p>
+          <p className="muted small">"แทนที่ทั้งหมด" จะลบรายชื่อเดิม{roomName ? `ของ ${roomName}` : ''}และผลเช็คอินของรายชื่อเดิมด้วย{roomName ? ' ห้องอื่นไม่เปลี่ยน' : ''}</p>
           {msg && <div className="alert info">{msg}</div>}
         </div>
+        {room != null && <RoomSettings d={d} count={students.length} reload={reload} pickRoom={pickRoom} toast={toast} />}
       </div>
     </section>
+  )
+}
+
+// เปลี่ยนชื่อห้อง / ลบห้อง (ลบได้เมื่อมีมากกว่า 1 ห้อง · รายชื่อและผลทุกคาบของห้องนั้นหายไปด้วย)
+function RoomSettings({ d, count, reload, pickRoom, toast }) {
+  const r = d.classroom
+  const [name, setName] = useState(r?.name || '')
+  const [ask, setAsk] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setName(r?.name || ''); setAsk(false); setMsg('') }, [r?.id, r?.name])
+  if (!r) return null
+  const live = d.session && d.session.status !== 'ended'
+  async function rename(e) {
+    e.preventDefault()
+    const n = name.trim()
+    if (!n || n === r.name) return
+    if (d.classrooms.some((x) => x.id !== r.id && x.name === n)) { setMsg(`มีห้อง ${n} อยู่แล้ว`); return }
+    setBusy(true)
+    const { error } = await supabase.from('classrooms').update({ name: n }).eq('id', r.id)
+    setBusy(false)
+    if (error) setMsg(errMsg(error)); else { toast(`เปลี่ยนชื่อห้องเป็น ${n} แล้ว`); reload() }
+  }
+  async function remove() {
+    setBusy(true)
+    const { error } = await supabase.from('classrooms').delete().eq('id', r.id)
+    setBusy(false); setAsk(false)
+    if (error) { setMsg(errMsg(error)); return }
+    toast(`ลบห้อง ${r.name} แล้ว`)
+    pickRoom(d.classrooms.find((x) => x.id !== r.id)?.id ?? null)
+  }
+  return (
+    <div className="panel">
+      <h2>ห้อง {r.name}</h2>
+      <form className="b-room-name" onSubmit={rename}>
+        <input value={name} maxLength={40} onChange={(e) => { setName(e.target.value); setMsg('') }} aria-label="ชื่อห้อง" />
+        <button className="btn small" disabled={busy || !name.trim() || name.trim() === r.name}>เปลี่ยนชื่อ</button>
+      </form>
+      {d.classrooms.length > 1 && (ask ? (
+        <div className="actions">
+          <span className="muted small">ลบห้อง {r.name} พร้อมรายชื่อ {count} คน และผลทุกคาบของห้องนี้? ย้อนกลับไม่ได้</span>
+          <button className="btn danger small" disabled={busy} onClick={remove}>ยืนยันลบห้อง</button>
+          <button className="btn small" onClick={() => setAsk(false)}>ยกเลิก</button>
+        </div>
+      ) : (
+        <button className="btn ghost small" disabled={live} onClick={() => setAsk(true)} title={live ? 'จบคาบของห้องนี้ก่อน' : undefined}>ลบห้องนี้</button>
+      ))}
+      {msg && <div className="alert" role="alert">{msg}</div>}
+    </div>
   )
 }
 
@@ -1047,19 +1188,20 @@ function TableView({ d, reload, toast }) {
 const sessionTitle = (s) => `${s.title || 'Station Rotation'} · ${new Date(s.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}`
 
 // รายการคาบล่าสุด ไว้เลือกดูสรุปคาบก่อน ๆ (โหลดใหม่เมื่อเริ่มคาบใหม่)
-function useSessionList(latestId) {
+function useSessionList(latestId, room) {
   const [list, setList] = useState([])
   useEffect(() => {
     let live = true
-    supabase.from('class_sessions').select('id, title, created_at, status').order('created_at', { ascending: false }).limit(30)
-      .then(({ data }) => { if (live && data) setList(data) })
+    let q = supabase.from('class_sessions').select('id, title, created_at, status').order('created_at', { ascending: false }).limit(30)
+    if (room != null) q = q.eq('classroom_id', room)
+    q.then(({ data }) => { if (live && data) setList(data) })
     return () => { live = false }
-  }, [latestId])
+  }, [latestId, room])
   return list
 }
 
 function SummaryView({ d, toast }) {
-  const list = useSessionList(d.session?.id)
+  const list = useSessionList(d.session?.id, d.room)
   const [pick, setPick] = useState(null) // null = คาบล่าสุด
   const [past, setPast] = useState(null) // { session, checkins, answers } ของคาบที่เลือก
   const [pastErr, setPastErr] = useState('')
@@ -1105,7 +1247,7 @@ function SummaryView({ d, toast }) {
   return (
     <div className="b-sum">
       {picker}
-      {viewing && <p className="b-sum-past no-print">กำลังดูคาบก่อนหน้า · ใช้รายชื่อนักเรียนปัจจุบัน (คนที่ลบออกไปแล้วจะไม่แสดง) <button type="button" className="btn small" onClick={() => setPick(null)}>กลับไปคาบล่าสุด</button></p>}
+      {viewing && <p className="b-sum-past no-print">กำลังดูคาบก่อนหน้า · ใช้รายชื่อนักเรียนปัจจุบันของห้องนี้ (คนที่ลบออกไปแล้วจะไม่แสดง) <button type="button" className="btn small" onClick={() => setPick(null)}>กลับไปคาบล่าสุด</button></p>}
       <section className="b-sum-hero">
         <div>
           <span className="lbl">{title}{running ? ' · คาบยังไม่จบ ตัวเลขยังเปลี่ยนได้' : ''}</span>

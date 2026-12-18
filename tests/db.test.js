@@ -16,7 +16,7 @@ import { checkDb } from '../src/health.js'
 const SQL = new URL('../supabase/', import.meta.url)
 const read = (f) => fs.readFileSync(new URL(f, SQL), 'utf8').replace(/create extension[^;]*;/gi, '')
 const MIGRATIONS = ['schema.sql', 'migrate_auto_advance.sql', 'migrate_fix_bugs.sql', 'migrate_game_station.sql',
-  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql']
+  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql', 'migrate_classrooms.sql']
 
 // สิ่งที่ Supabase มีให้อยู่แล้ว: role anon/authenticated, auth.jwt(), publication realtime
 async function newDb(files) {
@@ -87,6 +87,87 @@ test('ตรวจสมการ: หน้าเว็บกับฐานข
     const sql = (await db.query(`select public._eq_check($1, $2) r`, [eq, x])).rows[0].r
     assert.equal(checkEquation(eq, x).status, sql, `${eq} , x = ${x}`)
   }
+})
+
+// ---------------- หลายห้องเรียน ----------------
+const asTeacher = async (db) => {
+  await db.query(`insert into teachers (email) values ('t@school.th') on conflict do nothing`)
+  await db.query(`update auth.cur set j = '{"email":"t@school.th"}'`)
+}
+
+test('ฐานข้อมูลเดิม (ห้องเดียว) รัน migrate_classrooms แล้วข้อมูลย้ายเข้าห้องแรกครบ รันซ้ำได้', async () => {
+  const db = await newDb(MIGRATIONS.filter((f) => f !== 'migrate_classrooms.sql'))
+  const q = async (s, p) => (await db.query(s, p)).rows
+  const before = await healthOf(db)
+  assert.ok(before.issues.some((m) => /หลายห้องเรียน/.test(m)), 'หน้าครูควรเตือนว่ายังไม่รองรับหลายห้อง')
+  await asTeacher(db)
+  await q(`select teacher_new_session('คาบเก่า')`)
+  const sid = (await q(`select id from class_sessions limit 1`))[0].id
+  const stu = (await q(`select id from students order by id limit 1`))[0].id
+  await q(`insert into checkins (session_id, student_id, station_id, round, status) values ($1, $2, 1, 1, 'passed')`, [sid, stu])
+  const nStudents = (await q(`select count(*)::int n from students`))[0].n
+
+  await db.exec(read('migrate_classrooms.sql')); await db.exec(read('migrate_classrooms.sql'))
+  const rooms = await q(`select id, name from classrooms`)
+  assert.equal(rooms.length, 1); assert.equal(rooms[0].name, 'ห้องเรียนของฉัน')
+  assert.equal((await q(`select count(*)::int n from students where classroom_id = $1`, [rooms[0].id]))[0].n, nStudents)
+  assert.equal((await q(`select classroom_id from class_sessions where id = $1`, [sid]))[0].classroom_id, rooms[0].id)
+  assert.equal((await q(`select count(*)::int n from checkins`))[0].n, 1)
+  assert.deepEqual(await healthOf(db), { ok: true, issues: [] })
+})
+
+test('สองห้องเรียน: นักเรียนเห็นและเช็คอินได้เฉพาะห้องที่กำลังเรียน', async () => {
+  const db = await newDb(MIGRATIONS)
+  const q = async (s, p) => (await db.query(s, p)).rows
+  const one = async (s, p) => (await q(s, p))[0]?.r
+  await asTeacher(db)
+  await q(`delete from students`); await q(`delete from classrooms`)
+  const A = (await q(`insert into classrooms (name) values ('ม.1/1') returning id`))[0].id
+  const B = (await q(`insert into classrooms (name) values ('ม.1/2') returning id`))[0].id
+  const add = async (room, n, name, g) => (await q(`insert into students (classroom_id, number, name, group_no) values ($1,$2,$3,$4) returning id`, [room, n, name, g]))[0].id
+  const a1 = await add(A, 1, 'เอ', 1), a2 = await add(A, 2, 'บี', 1)
+  const b1 = await add(B, 1, 'ซี', 1), b2 = await add(B, 2, 'ดี', 1)
+
+  // ยังไม่มีคาบ: ไม่ส่งรายชื่อ (ไม่ให้เห็นรายชื่อห้องอื่น)
+  assert.deepEqual((await one(`select student_context(null) r`)).students, [])
+
+  const sB = (await q(`select * from teacher_new_session(null, $1)`, [B]))[0]
+  assert.match(sB.title, /^ม\.1\/2 · /)
+  let ctx = await one(`select student_context(null) r`)
+  assert.deepEqual(ctx.classroom, { id: Number(B), name: 'ม.1/2' })
+  assert.deepEqual(ctx.students.map((s) => s.name), ['ซี', 'ดี'])
+  assert.deepEqual((await one(`select student_context($1) r`, [b1])).group.map((m) => m.name), ['ซี', 'ดี'])
+
+  await q(`select teacher_next_round($1)`, [sB.id])
+  const code = (await q(`select code from station_codes where session_id = $1 and round = 1 and station_id = 1`, [sB.id]))[0].code
+  await assert.rejects(q(`select student_check_in($1, 1, $2)`, [a1, code]), /ไม่ได้อยู่ในห้องที่กำลังเรียน/)
+  assert.ok((await one(`select student_check_in($1, 1, $2) r`, [b1, code])).checkin_id)
+
+  // เริ่มคาบห้อง ม.1/1: คาบของ ม.1/2 จบให้เอง และนักเรียนเห็นรายชื่อ ม.1/1 แทน
+  const sA = (await q(`select * from teacher_new_session(null, $1)`, [A]))[0]
+  assert.equal((await q(`select status from class_sessions where id = $1`, [sB.id]))[0].status, 'ended')
+  ctx = await one(`select student_context(null) r`)
+  assert.equal(ctx.session.id, sA.id); assert.deepEqual(ctx.students.map((s) => s.name), ['เอ', 'บี'])
+  assert.ok(a2)
+  await assert.rejects(q(`select teacher_new_session(null, 999999)`), /ไม่พบห้องเรียน/)
+
+  // เพิ่มนักเรียนโดยไม่ระบุห้อง (หน้าเว็บรุ่นเก่า) → เข้าห้องแรก
+  assert.equal((await q(`insert into students (number, name, group_no) values (9, 'เก่า', 2) returning classroom_id`))[0].classroom_id, A)
+
+  // ลบห้อง: รายชื่อห้องนั้นหายไปด้วย แต่คาบเรียนเดิมยังอยู่
+  await q(`delete from classrooms where id = $1`, [B])
+  assert.equal((await q(`select count(*)::int n from students where id in ($1, $2)`, [b1, b2]))[0].n, 0)
+  assert.equal((await q(`select classroom_id from class_sessions where id = $1`, [sB.id]))[0].classroom_id, null)
+})
+
+test('สิทธิ์: คนนอก (anon) อ่านหรือเพิ่มห้องเรียนเองไม่ได้', async () => {
+  const db = await newDb(MIGRATIONS)
+  await db.query(`set role anon`)
+  const read = await db.query(`select * from classrooms`).then((r) => r.rows, (e) => e)
+  const write = await db.query(`insert into classrooms (name) values ('x')`).then(() => null, (e) => e)
+  await db.query(`reset role`)
+  assert.ok(read instanceof Error || read.length === 0)
+  assert.ok(write instanceof Error)
 })
 
 // ---------------- คาบเรียนเต็ม 3 รอบ ----------------

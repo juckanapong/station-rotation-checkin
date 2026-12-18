@@ -24,6 +24,7 @@ export async function checkDb(supabase, { stations, questions }) {
   if (offline) return { ok: true, issues: [], offline: true }
   if (rep.error || rep.data?.reason !== 'unknown_token') issues.push('เกม Bee Math ส่งผลเข้าระบบเองไม่ได้')
   if (ctx.error || !ctx.data || !('group' in ctx.data)) issues.push('หน้านักเรียนไม่แสดงรวงผึ้งของกลุ่ม')
+  else if (!('classroom' in ctx.data)) issues.push('ฐานข้อมูลยังไม่รองรับหลายห้องเรียน (นักเรียนจะเห็นรายชื่อทุกห้องปนกัน)')
   if (missingFn(bal.error)) issues.push('ไม่มีฟังก์ชันรับสมการของ Station 1')
   return { ok: issues.length === 0, issues }
 }

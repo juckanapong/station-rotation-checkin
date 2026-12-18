@@ -102,7 +102,10 @@ export default function StationPage() {
         <div className="bs-head-in">
           <div className="bs-brand">
             <Link to="/" className="b-brand" aria-label="กลับหน้าแรก"><BeeLogo size={28} /><div><b>Bee Math</b></div></Link>
-            {session?.status === 'running' && <span className="bs-round mono">รอบที่ {session.current_round}/3</span>}
+            <span className="bs-chips">
+              {ctx?.classroom && <span className="bs-round">{ctx.classroom.name}</span>}
+              {session?.status === 'running' && <span className="bs-round mono">รอบที่ {session.current_round}/3</span>}
+            </span>
           </div>
           <h1>{station?.name || '…'}</h1>
           <div className="bs-tag">
@@ -131,6 +134,12 @@ export default function StationPage() {
         )}
         {!ctx ? (
           <Skeleton className="card" rows={[45, 100, 100]} />
+        ) : !student && ctx.students.length === 0 ? (
+          <section className="card pick-wait" role="status">
+            <Bee mood="wait" size={88} />
+            <h2>รอครูเปิดคาบก่อนนะ</h2>
+            <p className="muted">พอครูกดเริ่มคาบ รายชื่อห้องของเธอจะขึ้นที่นี่เอง ไม่ต้องรีเฟรช</p>
+          </section>
         ) : !student ? (
           <PickStudent students={ctx.students} onPick={setStudentId} stationId={stationId}
             round={session?.status === 'running' ? session.current_round : 0} />

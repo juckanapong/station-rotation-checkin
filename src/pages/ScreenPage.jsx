@@ -26,7 +26,10 @@ export default function ScreenPage() {
       ])
       codes = k.data || []; checkins = c.data || []
     }
-    const { data: students } = await supabase.from('students').select('id, group_no, number, name').eq('active', true).order('number')
+    // เฉพาะรายชื่อห้องที่กำลังเรียน (ฐานข้อมูลรุ่นก่อนหลายห้องไม่มี classroom_id → ใช้ทุกคน)
+    let sq = supabase.from('students').select('id, group_no, number, name').eq('active', true).order('number')
+    if (s?.classroom_id) sq = sq.eq('classroom_id', s.classroom_id)
+    const { data: students } = await sq
     setD({ s, codes, checkins, students: students || [] })
   }, [])
 
