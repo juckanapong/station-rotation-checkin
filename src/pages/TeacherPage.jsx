@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { BEE, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME, BAL_UNSURE, BAL_UNSURE_NAME } from '../config'
+import { BEE, modeTh, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME, BAL_UNSURE, BAL_UNSURE_NAME } from '../config'
 import { useNow, useLocal } from '../hooks'
 import { teacherNeeds } from '../needs'
 import { sessionSummary, summaryText } from '../summary'
@@ -10,6 +10,8 @@ import { checkDb, REPAIR_FILE } from '../health'
 import { parseRoster, rosterReady } from '../roster'
 import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog, CountUp } from '../bee.jsx'
 
+// บรรทัดรองของการ์ด "ใครต้องการครู": ป้ายประเภท + รายละเอียด (ยังไม่เข้าสถานี: ชื่อการ์ดบอกครบแล้ว)
+const needMeta = (it) => [it.kind === 'late' ? null : it.tag, it.sub].filter(Boolean).join(' · ')
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
 const fmtDur = (ms) => fmtClock(ms)
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
@@ -200,11 +202,11 @@ function Dashboard({ email }) {
         <div className="b-head-in">
           <div className="b-brand"><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
           <nav className="b-nav" aria-label="เมนูครู">
-            <button className={tab === 'dash' ? 'on' : ''} onClick={() => setTab('dash')}>Dashboard</button>
+            <button className={tab === 'dash' ? 'on' : ''} onClick={() => setTab('dash')}>ภาพรวม</button>
             <button className={tab === 'table1' ? 'on' : ''} onClick={() => setTab('table1')}>โต๊ะ S1</button>
             <button className={tab === 'summary' ? 'on' : ''} onClick={() => setTab('summary')}>สรุปหลังคาบ</button>
-            <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>รายชื่อนักเรียน</button>
-            <Link to="/qr">QR Code</Link>
+            <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>รายชื่อ</button>
+            <Link to="/qr">พิมพ์ QR</Link>
           </nav>
           <div className="b-user">
             <Link className="b-screen-btn" to="/screen" target="_blank">
@@ -545,7 +547,7 @@ function DashView({ d, reload, toast, onRoster }) {
                 <div key={st.id} className="b-st" style={stVars(st.id)}>
                   <div className="b-st-top">
                     <span className="b-st-tag mono"><StationHex color={BEE[st.id].color} id={st.id} />S{st.id}</span>
-                    <span className="b-st-mode mono">{st.mode}</span>
+                    <span className="b-st-mode">{modeTh(st.mode)}</span>
                   </div>
                   <div className="b-st-name">{st.name}</div>
                   <div className="b-code"><div className="lbl">รหัสรอบนี้</div><b className="mono" key={running && code ? code : 'none'}>{running && code ? code : '----'}</b></div>
@@ -591,7 +593,7 @@ function DashView({ d, reload, toast, onRoster }) {
           <div className="scroll">
             <table className="b-matrix">
               <thead>
-                <tr><th>นักเรียน</th>{[1, 2, 3].map((i) => <th key={i} style={{ color: BEE[i].color }}>S{i}</th>)}<th>รวม</th></tr>
+                <tr><th>นักเรียน</th>{[1, 2, 3].map((i) => <th key={i} className="st-h" style={stVars(i)}>S{i}</th>)}<th className="tot">รวม</th></tr>
               </thead>
               <tbody>
                 {[1, 2, 3].map((g) => (
@@ -771,7 +773,7 @@ function GroupRows({ g, students, byKey, round, lateIds, onCell, passedCount }) 
               </td>
             )
           })}
-          <td className="mono">{passedCount(s)}/3</td>
+          <td className="mono tot">{passedCount(s)}/3</td>
         </tr>
       ))}
     </>
@@ -1060,9 +1062,8 @@ function NeedsPanel({ sessionId, items, total, onOpen }) {
             <li key={it.id} className={'b-need ' + it.level}>
               <span className="b-need-hex" aria-hidden="true">{it.badge}</span>
               <div className="b-need-txt">
-                <small>{it.tag}</small>
                 <b>{it.title}</b>
-                {it.sub && <span>{it.sub}</span>}
+                {needMeta(it) && <span>{needMeta(it)}</span>}
               </div>
               <div className="b-need-act">
                 {it.student && <button className="btn small" onClick={() => onOpen(it)}>ดู / อนุมัติ</button>}
@@ -1099,7 +1100,7 @@ function TableView({ d, reload, toast }) {
   const [detail, setDetail] = useState(null)
   const t = useMemo(() => stationTable({ students, checkins, group }), [students, checkins, group])
 
-  if (!session) return <section className="panel"><h1 className="b-h1">โต๊ะ S1</h1><p className="muted">ยังไม่มีคาบเรียน เริ่มคาบจากหน้า Dashboard ก่อน</p></section>
+  if (!session) return <section className="panel"><h1 className="b-h1">โต๊ะ S1</h1><p className="muted">ยังไม่มีคาบเรียน เริ่มคาบจากหน้าภาพรวมก่อน</p></section>
 
   const minutes = session.round_minutes || 15
   const startMs = session.round_started_at ? new Date(session.round_started_at).getTime() : null
@@ -1250,7 +1251,7 @@ function SummaryView({ d, toast }) {
   if (viewing && !past) return (
     <div className="b-sum">{picker}{pastErr ? <div className="alert">โหลดคาบนี้ไม่ได้: {pastErr}</div> : <Skeleton className="panel" rows={[60, 100, 100]} />}</div>
   )
-  if (!session) return <section className="panel"><h1 className="b-h1">สรุปหลังคาบ</h1><p className="muted">ยังไม่มีคาบเรียน เริ่มคาบจากหน้า Dashboard ก่อน</p></section>
+  if (!session) return <section className="panel"><h1 className="b-h1">สรุปหลังคาบ</h1><p className="muted">ยังไม่มีคาบเรียน เริ่มคาบจากหน้าภาพรวมก่อน</p></section>
   const title = sessionTitle(session)
   const running = session.status !== 'ended'
   async function copy() {

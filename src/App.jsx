@@ -7,10 +7,10 @@ const TeacherPage = lazy(() => import('./pages/TeacherPage.jsx'))
 const QrPage = lazy(() => import('./pages/QrPage.jsx'))
 const DisplayPage = lazy(() => import('./pages/DisplayPage.jsx'))
 const ScreenPage = lazy(() => import('./pages/ScreenPage.jsx'))
-import { BEE } from './config'
+import { BEE, MODE_TH } from './config'
 import { BeeLogo, StationHex, RotationMap } from './bee.jsx'
 
-const MODE = { 1: 'Face-to-Face', 2: 'Online', 3: 'Online' }
+const MODE = { 1: MODE_TH['Face-to-Face'], 2: MODE_TH.Online, 3: MODE_TH.Online }
 
 function Home() {
   return (
@@ -29,7 +29,7 @@ function Home() {
         <div className="h-stations">
           {[1, 2, 3].map((i) => (
             <Link key={i} to={`/station/${i}`} className="h-st" style={{ '--c': BEE[i].color, '--soft': BEE[i].soft, '--line-c': BEE[i].line }}>
-              <span className="h-st-top"><StationHex color={BEE[i].color} size={30} id={i} /><b className="mono">S{i}</b><span className="mono">{MODE[i]}</span></span>
+              <span className="h-st-top"><StationHex color={BEE[i].color} size={30} id={i} /><b className="mono">S{i}</b><span>{MODE[i]}</span></span>
               <span className="h-st-name">{BEE[i].short}</span>
               <span className="h-st-go">เช็คอิน
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
@@ -41,7 +41,7 @@ function Home() {
         <h2 className="h-h2">สำหรับครู</h2>
         <div className="h-teacher">
           <Link to="/teacher" className="h-t primary">
-            <b>Dashboard ครู</b><small>ควบคุมคาบ ดูสถานะนักเรียน</small>
+            <b>หน้าครู</b><small>ควบคุมคาบ ดูสถานะนักเรียน</small>
           </Link>
           <Link to="/screen" className="h-t">
             <b>จอห้องเรียน</b><small>เปิดบนโปรเจกเตอร์</small>

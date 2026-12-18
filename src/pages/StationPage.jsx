@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { api, errMsg, advanceIfDue, isNetErr } from '../api'
-import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE, BAL_UNSURE } from '../config'
+import { THEME, BEE, modeTh, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE, BAL_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { myRecap } from '../recap'
 import { useLocal, useNow } from '../hooks'
@@ -143,7 +143,7 @@ export default function StationPage() {
           <div className="bs-tag">
             <StationHex color={bee.color} size={24} id={stationId} play delay={250} key={stationId} />
             <b className="mono">S{stationId}</b>
-            {station && <span className="mono">{station.mode}</span>}
+            {station && <span>{modeTh(station.mode)}</span>}
           </div>
           {station?.subtitle && <p>{station.subtitle}</p>}
           {session?.status === 'running' && (

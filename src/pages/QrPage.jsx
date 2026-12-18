@@ -5,9 +5,9 @@ import { BEE } from '../config'
 import { BeeLogo, StationHex } from '../bee.jsx'
 
 const INFO = {
-  1: { name: 'ชั่ง (มันส์) เถอะ Station', mode: 'Face-to-Face' },
-  2: { name: 'Bee Math Game Station', mode: 'Online' },
-  3: { name: 'สมการนี้มีรัก Station', mode: 'Online' },
+  1: { name: 'ชั่ง (มันส์) เถอะ Station', mode: 'ทำกับครู' },
+  2: { name: 'Bee Math Game Station', mode: 'ออนไลน์' },
+  3: { name: 'สมการนี้มีรัก Station', mode: 'ออนไลน์' },
 }
 
 export default function QrPage() {
@@ -24,7 +24,7 @@ export default function QrPage() {
         <div className="qr-bar-in">
           <Link to="/teacher" className="b-brand" style={{ textDecoration: 'none' }}><BeeLogo /><div><b>Bee Math</b><small>Station Rotation</small></div></Link>
           <span className="muted small" style={{ flex: 1 }}>พิมพ์แล้วติดไว้ที่แต่ละสถานี (1 หน้า ต่อ 1 สถานี)</span>
-          <Link to="/teacher" className="btn">← กลับ Dashboard</Link>
+          <Link to="/teacher" className="btn">← กลับหน้าครู</Link>
           <button className="btn primary" onClick={() => window.print()}>พิมพ์</button>
         </div>
       </div>
