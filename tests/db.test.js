@@ -16,7 +16,7 @@ import { checkDb } from '../src/health.js'
 const SQL = new URL('../supabase/', import.meta.url)
 const read = (f) => fs.readFileSync(new URL(f, SQL), 'utf8').replace(/create extension[^;]*;/gi, '')
 const MIGRATIONS = ['schema.sql', 'migrate_auto_advance.sql', 'migrate_fix_bugs.sql', 'migrate_game_station.sql',
-  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql', 'migrate_classrooms.sql']
+  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql', 'migrate_classrooms.sql', 'migrate_game_submit.sql']
 
 // สิ่งที่ Supabase มีให้อยู่แล้ว: role anon/authenticated, auth.jwt(), publication realtime
 async function newDb(files) {
@@ -245,6 +245,18 @@ test(`คาบเรียนเต็ม 3 รอบ 6 คน${hasGame ? ' (�
       const g = openGame(token)
       await g.report('lesson', 'u1l1', true, 6, 6)
       if (how === 'slow') return cid
+      if (how === 'ingame') { // ส่งผ่านจากในเกมด้วย token (migrate_game_submit.sql)
+        const sub = (u) => one(`select game_submit($1,$2) r`, [token, u])
+        assert.equal((await sub('twostep')).reason, 'rejected', 'ยังไม่ครบเกณฑ์ ส่งจากเกมไม่ได้')
+        await g.report('lesson', 'u1l2', true, 6, 6)
+        assert.match((await sub('zzz')).message, /ยังไม่มั่นใจ/)
+        assert.deepEqual(await sub('twostep'), { ok: true, status: 'passed' })
+        const row = (await q(`select status, details from checkins where id=$1`, [cid]))[0]
+        assert.equal(row.status, 'passed'); assert.equal(row.details.unsure, 'twostep'); assert.equal(row.details.source, 'auto')
+        assert.equal((await sub('none')).reason, 'already_passed')
+        assert.equal((await one(`select game_submit($1,'none') r`, ['00000000-0000-0000-0000-000000000000'])).reason, 'unknown_token')
+        return cid
+      }
       await fails(`select student_submit_game_auto($1,$2,$3,'bar')`, [cid, s.id, code], /ยังส่งผลไม่ถึงเกณฑ์/)
       await g.report('lesson', 'u1l1', true, 6, 6) // บทเดิมซ้ำ ไม่นับเพิ่ม
       await g.report('lesson', 'u1l2', false, 2, 6) // ไม่ผ่าน ไม่นับ
@@ -323,7 +335,7 @@ test(`คาบเรียนเต็ม 3 รอบ 6 คน${hasGame ? ' (�
     const again = await checkIn('มายด์', 1, C1[1]) // เช็คอินซ้ำ (เน็ตหลุดแล้วกดอีกครั้ง) ไม่เกิดรายการใหม่
     assert.equal((await q(`select count(*)::int n from checkins where session_id=$1 and student_id=$2 and station_id=1`, [sid, S['มายด์'].id]))[0].n, 1)
     assert.ok(again.checkin_id)
-    await doStation('มายด์', 2, C[2])
+    await doStation('มายด์', 2, C[2], 'ingame')
     await doStation('ใบเตย', 3, C[3]); await doStation('เจ', 3, C[3])
     await doStation('ภูมิ', 1, C[1])
     let N = await needsAt(5)

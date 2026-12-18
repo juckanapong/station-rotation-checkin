@@ -694,7 +694,7 @@ function GameEvidence({ station, student, local, mine, onDone }) {
         <ol className="ga-steps">
           <li className={heard ? 'done' : 'now'}>เปิดเกม Bee Math</li>
           <li className={heard ? 'now' : ''}>เล่นให้ครบภารกิจ เกมนับให้เอง</li>
-          <li>กด "กลับไปส่ง" ในเกม แล้วส่งที่หน้านี้</li>
+          <li>ครบแล้วกดส่งในเกมได้เลย หรือกลับมาส่งที่หน้านี้</li>
         </ol>
       )}
       <a className={'btn block game-open' + (playOk ? '' : ' primary') + (token ? '' : ' wait')} href={url}

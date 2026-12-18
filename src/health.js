@@ -14,17 +14,19 @@ export async function checkDb(supabase, { stations, questions }) {
   if (st[3]?.evidence_kind !== 'exit_ticket' || !st[3]?.rules?.min_correct || !(questions || []).some((q) => q.kind && q.label === '4ข'))
     issues.push('Station 3 ยังเป็น Exit Ticket ชุดเดิม ไม่ใช่บาร์โมเดล 5 ข้อ')
 
-  const [rep, ctx, bal] = await Promise.all([
+  const [rep, ctx, bal, sub] = await Promise.all([
     supabase.rpc('game_report', { p_token: ZERO, p_kind: 'lesson', p_node: 'u1l1', p_passed: false }),
     supabase.rpc('student_context', { p_student_id: null }),
     supabase.rpc('student_submit_balance', { p_checkin_id: -1, p_student_id: -1, p_code: '0', p_equation: '', p_x: '', p_steps: '', p_unsure: 'none' }),
+    supabase.rpc('game_submit', { p_token: ZERO, p_unsure: 'none' }),
   ])
   // เน็ตหลุดหรือเซิร์ฟเวอร์ล่ม ไม่ใช่ฐานข้อมูลผิดรุ่น: ไม่เตือน
-  const offline = [rep, ctx, bal].some((r) => r.error && !r.error.code && /fetch|network/i.test(r.error.message || ''))
+  const offline = [rep, ctx, bal, sub].some((r) => r.error && !r.error.code && /fetch|network/i.test(r.error.message || ''))
   if (offline) return { ok: true, issues: [], offline: true }
   if (rep.error || rep.data?.reason !== 'unknown_token') issues.push('เกม Bee Math ส่งผลเข้าระบบเองไม่ได้')
   if (ctx.error || !ctx.data || !('group' in ctx.data)) issues.push('หน้านักเรียนไม่แสดงรวงผึ้งของกลุ่ม')
   else if (!('classroom' in ctx.data)) issues.push('ฐานข้อมูลยังไม่รองรับหลายห้องเรียน (นักเรียนจะเห็นรายชื่อทุกห้องปนกัน)')
   if (missingFn(bal.error)) issues.push('ไม่มีฟังก์ชันรับสมการของ Station 1')
+  if (sub.error || sub.data?.reason !== 'unknown_token') issues.push('เกม Bee Math ยังส่งผ่าน Station 2 จากในเกมไม่ได้ (นักเรียนต้องกลับมาส่งที่หน้าสถานี)')
   return { ok: issues.length === 0, issues }
 }
