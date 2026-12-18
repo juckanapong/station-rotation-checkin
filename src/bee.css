@@ -1034,35 +1034,22 @@
 
 /* ===== จอห้องเรียน: มีชีวิตระหว่างรอบ (ตัวเลข รหัส QR นิ่งสนิท) ===== */
 .sc-track-wrap { position: relative; }
-.sc-drop { position: absolute; top: 50%; width: 3.4vh; height: 3.4vh; margin: -1.7vh 0 0 -1.7vh; border-radius: 50%; background: var(--honey-2); transition: left 1s linear; animation: drop-bob 2.4s ease-in-out infinite; }
-@keyframes drop-bob { 50% { transform: scale(1.15) translateY(-8%); } }
-.sc-patrol { position: absolute; left: 0; right: 0; top: .2vh; height: 0; z-index: 1; pointer-events: none; animation: patrol 32s linear infinite; }
-.sc-patrol-y { position: absolute; left: -28px; top: 0; animation: patrol-y 32s linear infinite; }
-/* บินข้ามการ์ด = ยกตัวขึ้นไปในช่องว่างเหนือการ์ด ไม่บังป้าย S1–S3 · แวะลอยกลางการ์ดได้ (ตรงนั้นว่าง) */
-@keyframes patrol-y {
-  0% { transform: translateY(-3.8vh); }
-  9%, 21% { transform: none; animation-timing-function: ease-in-out; }
-  27% { transform: translateY(-3.8vh); animation-timing-function: ease-in-out; }
-  33%, 45% { transform: none; animation-timing-function: ease-in-out; }
-  51% { transform: translateY(-3.8vh); animation-timing-function: ease-in-out; }
-  57%, 69% { transform: none; animation-timing-function: ease-in-out; }
-  75%, 100% { transform: translateY(-3.8vh); }
-}
-@keyframes patrol {
-  0% { transform: translateX(-3%); opacity: 0; }
-  3% { opacity: 1; }
-  9%, 21% { transform: translateX(16.7%); animation-timing-function: ease-in-out; }
-  33%, 45% { transform: translateX(50%); animation-timing-function: ease-in-out; }
-  57%, 69% { transform: translateX(83.3%); animation-timing-function: ease-in-out; }
-  77% { opacity: 1; }
-  80%, 100% { transform: translateX(103%); opacity: 0; }
-}
+/* ผึ้งผู้ช่วยครู: เกาะปลายแถบเวลา บินไปหยดน้ำผึ้งลงรวงเมื่อมีคนผ่าน */
+.sc-helper { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; opacity: 0; }
+.sc-helper.placed { opacity: 1; }
+.sc-helper.ready { transition: transform 1s linear, opacity .4s ease; }
+.sc-helper-fly { display: block; will-change: transform; }
+.sc-helper-bob { display: block; transform-origin: 50% 70%; animation: helper-sway 2.6s ease-in-out infinite; }
+.sc-helper-bob.hurry { animation-duration: .7s; }
+.sc-helper-bob.hurry .bee-wings { animation-duration: .07s; }
+@keyframes helper-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg) translateY(-4%); } }
+.sc-honey { position: absolute; z-index: 3; width: 2.6vh; height: 3.2vh; background: var(--honey-2); border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .screen.rotating > :not(.sc-rot), .screen.landing > :not(.sc-rot), .screen.landing .sc-code,
   .sc-rot, .sc-rot-map, .sc-rot-ring path, .sc-rot-st svg, .sc-rot-go, .sc-rot.start .sc-rot-tag,
-  .screen.intro .sc-st, .screen.intro .sc-hive .hive-cell, .screen.intro .sc-hive .hive-cell.on, .sc-drop { animation: none; }
-  .sc-patrol { display: none; }
+  .screen.intro .sc-st, .screen.intro .sc-hive .hive-cell, .screen.intro .sc-hive .hive-cell.on, .sc-helper-bob, .sc-helper .bee-mascot { animation: none; }
+  .sc-helper.ready { transition: none; }
 }
 
 /* ===== จอห้องเรียน: นาทีสุดท้าย ===== */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
@@ -77,6 +77,8 @@ export default function ScreenPage() {
   // มีคนผ่านใหม่ → ช่องรวงเด้ง + เสียง · กลุ่มไหนรวงเต็มเป็นครั้งแรก → ฉลองบนจอ
   const seen = useRef(null)
   const [fresh, setFresh] = useState(() => new Set())
+  // คนที่เพิ่งผ่าน รอผึ้งผู้ช่วยครูบินไปหยดน้ำผึ้ง (ช่องรวงยังไม่เติมจนน้ำผึ้งหยดถึง)
+  const [queue, setQueue] = useState([])
   const [party, setParty] = useState(null)
   const [sound, setSound] = useState(() => localStorage.getItem('src_screen_sound') === '1')
   const audio = useRef(null)
@@ -88,18 +90,34 @@ export default function ScreenPage() {
       const added = keys.filter((k) => !seen.current.keys.has(k))
       const newFull = full.filter((g) => !seen.current.full.has(g))
       if (added.length) {
-        setFresh(new Set(added))
+        setQueue((q) => [...q, ...added.filter((k) => !q.includes(k))])
         if (sound) chime(audio, newFull.length ? 'full' : 'pass')
       }
       if (newFull.length) setParty({ g: newFull[0], id: Date.now() })
     }
+    else setQueue([])
     seen.current = { session: d.s?.id, keys: new Set(keys), full: new Set(full) }
   }, [d, hives, sound])
-  useEffect(() => {
-    if (!fresh.size) return
-    const t = setTimeout(() => setFresh(new Set()), 6000)
-    return () => clearTimeout(t)
-  }, [fresh])
+  // น้ำผึ้งหยดถึงช่องแล้ว → ช่องเติมและเด้ง (เด้งค้างไว้ 6 วินาที)
+  const freshTimers = useRef([])
+  useEffect(() => () => freshTimers.current.forEach(clearTimeout), [])
+  const deliver = useCallback((keys) => {
+    setQueue((q) => q.filter((k) => !keys.includes(k)))
+    setFresh((f) => new Set([...f, ...keys]))
+    freshTimers.current.push(setTimeout(() => setFresh((f) => {
+      const n = new Set(f)
+      keys.forEach((k) => n.delete(k))
+      return n
+    }), 6000))
+  }, [])
+  // รวงที่โชว์บนจอ: ยังไม่นับช่องที่น้ำผึ้งยังหยดไม่ถึง
+  const shown = useMemo(() => {
+    if (!queue.length) return hives
+    const wait = new Set(queue)
+    const out = {}
+    for (const g of [1, 2, 3]) out[g] = hives[g].map((m) => ({ ...m, passed: m.passed.filter((st) => !wait.has(`${m.id}-${st}`)) }))
+    return out
+  }, [hives, queue])
   useEffect(() => {
     if (!party) return
     const t = setTimeout(() => setParty(null), 8000)
@@ -214,7 +232,6 @@ export default function ScreenPage() {
           <div className={'mono sc-timer' + (timeUp ? ' over' : remaining < 60000 ? ' soon' : '')} role="timer"><Digits text={fmtClock(remaining)} /></div>
           <div className="sc-track-wrap">
             <div className="sc-track"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
-            {pct > 1 && <span className="sc-drop" style={{ left: `${pct}%` }} aria-hidden="true" />}
           </div>
         </div>
         <div className="sc-next">
@@ -235,10 +252,9 @@ export default function ScreenPage() {
       </div>
 
       <div className="sc-stations">
-        <Patrol />
         {[1, 2, 3].map((st, si) => {
           const g = groupAt(st, round)
-          const members = hives[g] || []
+          const members = shown[g] || []
           const inCount = d.checkins.filter((c) => c.round === round && c.station_id === st && members.some((m) => m.id === c.student_id)).length
           const { got, total } = hiveCount(members)
           const code = d.codes.find((c) => c.station_id === st)?.code
@@ -266,6 +282,8 @@ export default function ScreenPage() {
         <b className="kanit sc-say" key={'t' + line.key} aria-live="polite">{line.text}</b>
         {last && !freshPass && <span className="sc-feed-prev">ล่าสุด: {last.who.name} ผ่าน S{last.station_id} · {agoText(now - new Date(last.completed_at).getTime())}</span>}
       </div>
+
+      <Helper pct={pct} soon={soon} queue={queue} busy={!!(rot || tu || stage)} onDeliver={deliver} />
 
       {tu && (
         <div className="sc-tu" key={tu.id} role="status">
@@ -394,12 +412,97 @@ function Finale({ hives }) {
   )
 }
 
-// ผึ้งลาดตระเวน: บินช้า ๆ ผ่าน S1 → S2 → S3 ตามเข็มนาฬิกา แวะลอยเหนือแต่ละสถานี (ไม่บังตัวเลขหรือรหัส)
-function Patrol() {
-  const ref = useRef(null)
-  useEffect(() => { ref.current?.setAttribute('inert', '') }, [])
-  return <span ref={ref} className="sc-patrol" aria-hidden="true"><span className="sc-patrol-y"><Bee mood="wait" size={56} quiet /></span></span>
+// ผึ้งผู้ช่วยครู: เกาะปลายแถบเวลาแล้วเลื่อนไปตามเวลา (ไม่ทับตัวเลข รหัส QR)
+// มีคนผ่านสถานี → บินไปลอยเหนือการ์ดสถานีนั้น หยดน้ำผึ้งลงช่องรวงของคนนั้น แล้วบินกลับ (ทีละคนตามคิว)
+// นาทีสุดท้าย: หน้าตกใจ โยกถี่ขึ้น · ปิดการเคลื่อนไหว / แผนที่หมุนอยู่ / คิวยาว → เติมช่องทันที ไม่บิน
+const FLY_MS = 3200
+const DROP_AT = 0.45 // ช่วงที่ลอยเหนือการ์ดแล้วปล่อยน้ำผึ้ง
+const DROP_MS = 550
+function Helper({ pct, soon, queue, busy, onDeliver }) {
+  const outer = useRef(null), inner = useRef(null)
+  const [size, setSize] = useState(() => Math.round(window.innerHeight * 0.095))
+  const [perch, setPerch] = useState(null)
+  const [idle, setIdle] = useState(0) // เปลี่ยนค่าเมื่อบินกลับถึงที่ → ส่งคนถัดไปในคิว
+  const [carry, setCarry] = useState(false) // กำลังบินไปส่งน้ำผึ้ง → ยิ้ม
+  const [ready, setReady] = useState(false) // วางที่เกาะครั้งแรกแล้ว ค่อยเปิดการเลื่อนตามเวลา (ไม่ให้บินมาจากมุมจอ)
+  const flying = useRef(false)
+  const timers = useRef([])
+  const still = reduceMotion()
+
+  useEffect(() => { outer.current?.setAttribute('inert', '') }, [])
+  useEffect(() => {
+    const r = () => setSize(Math.round(window.innerHeight * 0.095))
+    window.addEventListener('resize', r)
+    return () => window.removeEventListener('resize', r)
+  }, [])
+  // ที่เกาะ: ตัวผึ้งทับปลายแถบเวลาพอดี
+  useLayoutEffect(() => {
+    const sc = outer.current?.parentElement, tr = sc?.querySelector('.sc-track')
+    if (!tr) return
+    const a = sc.getBoundingClientRect(), t = tr.getBoundingClientRect()
+    setPerch({ x: t.left - a.left + (t.width * pct) / 100 - size / 2, y: t.top - a.top + t.height / 2 - size * 0.62 })
+  }, [pct, size])
+
+  useEffect(() => {
+    if (!perch || ready) return
+    const r = requestAnimationFrame(() => setReady(true))
+    return () => cancelAnimationFrame(r)
+  }, [perch, ready])
+  useEffect(() => () => { timers.current.forEach(clearTimeout); inner.current?.getAnimations().forEach((x) => x.cancel()) }, [])
+  useEffect(() => {
+    if (!queue.length || flying.current) return
+    if (busy || still || !perch) return onDeliver(queue)
+    if (queue.length > 3) return onDeliver(queue.slice(0, queue.length - 3)) // คิวยาวเกิน: เติมคนก่อน ๆ ทันที
+    const k = queue[0]
+    const sc = outer.current.parentElement
+    const cell = sc.querySelector(`.sc-hive [data-k="${k}"]`)
+    const card = cell?.closest('.sc-st')
+    if (!cell || !card) return onDeliver([k])
+    flying.current = true
+    setCarry(true)
+    const a = sc.getBoundingClientRect(), c = card.getBoundingClientRect(), b = outer.current.getBoundingClientRect()
+    // ลอยเหนือกลางการ์ด (ตรงกลางแถวป้ายสถานีกับเลขกลุ่มว่างอยู่)
+    const hx = c.left + c.width / 2 - (b.left + size / 2), hy = c.top - size * 0.35 - b.top
+    const tilt = hx >= 0 ? 10 : -10
+    const at = (x, y, r = 0) => ({ transform: `translate(${x}px, ${y}px) rotate(${r}deg)` })
+    inner.current.animate([
+      at(0, 0),
+      { ...at(hx * 0.5, Math.min(0, hy) * 0.5 - size * 0.9, tilt), offset: 0.16 },
+      { ...at(hx, hy), offset: 0.32 },
+      { ...at(hx, hy - size * 0.08), offset: DROP_AT },
+      { ...at(hx, hy), offset: 0.56 },
+      { ...at(hx * 0.5, Math.min(0, hy) * 0.5 - size * 0.9, -tilt), offset: 0.76 },
+      at(0, 0),
+    ], { duration: FLY_MS, easing: 'ease-in-out' })
+    // หยดน้ำผึ้ง: จากใต้ตัวผึ้งตกลงช่องรวง
+    timers.current.push(setTimeout(() => {
+      const cr = cell.getBoundingClientRect()
+      const x0 = b.left + hx + size / 2 - a.left, y0 = b.top + hy - size * 0.08 + size * 0.95 - a.top
+      const x1 = cr.left + cr.width / 2 - a.left, y1 = cr.top + cr.height / 2 - a.top
+      const drop = document.createElement('i')
+      drop.className = 'sc-honey'
+      drop.style.left = `${x0}px`; drop.style.top = `${y0}px`
+      sc.appendChild(drop)
+      const an = drop.animate([
+        { transform: 'translate(-50%, -50%) scale(.6)' },
+        { transform: `translate(calc(-50% + ${x1 - x0}px), calc(-50% + ${y1 - y0}px)) scale(1)` },
+      ], { duration: DROP_MS, easing: 'cubic-bezier(.5, 0, .9, .6)' })
+      an.onfinish = () => { drop.remove(); onDeliver([k]) }
+      an.oncancel = () => drop.remove()
+    }, FLY_MS * DROP_AT))
+    timers.current.push(setTimeout(() => { flying.current = false; setCarry(false); setIdle((n) => n + 1) }, FLY_MS + 150))
+  }, [queue, busy, still, perch, size, onDeliver, idle])
+
+  return (
+    <span ref={outer} className={'sc-helper' + (perch ? ' placed' : '') + (ready ? ' ready' : '')} aria-hidden="true"
+      style={{ width: size, height: size, transform: perch ? `translate(${perch.x}px, ${perch.y}px)` : undefined }}>
+      <span ref={inner} className="sc-helper-fly">
+        <span className={'sc-helper-bob' + (soon ? ' hurry' : '')}><Bee mood={carry ? 'happy' : soon ? 'wow' : 'wait'} size={size} quiet /></span>
+      </span>
+    </span>
+  )
 }
+const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 const agoText = (ms) => (ms < 60000 ? 'เมื่อสักครู่' : `${Math.floor(ms / 60000)} นาทีที่แล้ว`)
 

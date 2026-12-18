@@ -346,7 +346,7 @@ export function Hive({ members, group, meId, fresh, className = '' }) {
           {members.map((m, j) => {
             const on = m.passed?.includes(st)
             const cls = 'hive-cell' + (on ? ' on' : '') + (m.id === meId ? ' me' : '') + (fresh?.has(`${m.id}-${st}`) ? ' fresh' : '')
-            return <span key={m.id} className={cls} style={{ '--k': i * members.length + j }}>{m.number}</span>
+            return <span key={m.id} className={cls} data-k={`${m.id}-${st}`} style={{ '--k': i * members.length + j }}>{m.number}</span>
           })}
         </div>
       ))}
