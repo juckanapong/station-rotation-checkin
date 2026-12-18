@@ -1,6 +1,6 @@
 // "ใครต้องการครูตอนนี้": คำนวณจากข้อมูลที่หน้าครูโหลดอยู่แล้ว (ไม่ต้องเพิ่มตารางหรือฟังก์ชันในฐานข้อมูล)
 // level: urgent (ต้องไปดูเดี๋ยวนี้) · help (ควรไปช่วย) · info (ทั้งห้อง ใช้วางแผนรอบถัดไป)
-import { expectedStation, ALERT_AFTER_MIN, UNSURE, BAR_UNSURE, BAL_UNSURE, GAME_LESSON_NAME } from './config'
+import { expectedStation, ALERT_AFTER_MIN, UNSURE, BAR_UNSURE_ALL, BAL_UNSURE, GAME_LESSON_NAME } from './config'
 
 const LEVEL = { urgent: 0, help: 1, info: 2 }
 const mins = (from, now) => Math.max(0, Math.floor((now - new Date(from).getTime()) / 60000))
@@ -83,7 +83,7 @@ export function teacherNeeds({ active, byKey, checkins, round, running, startMs,
   })
   topic('balance', BAL_UNSURE, 'ตาชั่ง S1', 1)
   topic('game', UNSURE, 'เกม S2', 2)
-  topic('exit', BAR_UNSURE, 'บาร์โมเดล S3', 3)
+  topic('exit', BAR_UNSURE_ALL, 'บาร์โมเดล S3', 3)
 
   return items
     .map((it) => ({ ...it, id: it.id || `${it.kind}-${it.student.id}-${it.stationId}`, badge: it.badge || [...(it.student?.name || '?').replace(/^[เแโใไ]/, '')][0] }))

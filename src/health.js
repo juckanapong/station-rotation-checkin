@@ -13,6 +13,8 @@ export async function checkDb(supabase, { stations, questions }) {
   else if (!st[2]?.rules?.game_url) issues.push('Station 2 ยังไม่มีลิงก์เกมและเกณฑ์ผ่าน')
   if (st[3]?.evidence_kind !== 'exit_ticket' || !st[3]?.rules?.min_correct || !(questions || []).some((q) => q.kind && q.label === '4ข'))
     issues.push('Station 3 ยังเป็น Exit Ticket ชุดเดิม ไม่ใช่บาร์โมเดล 5 ข้อ')
+  else if (!(questions || []).some((q) => q.slot != null))
+    issues.push('Station 3 ยังไม่มีคลังข้อสอบจากนิทานบาร์โมเดล (นักเรียนทุกคนได้โจทย์ชุดเดียวกัน)')
 
   const [rep, ctx, bal, sub] = await Promise.all([
     supabase.rpc('game_report', { p_token: ZERO, p_kind: 'lesson', p_node: 'u1l1', p_passed: false }),

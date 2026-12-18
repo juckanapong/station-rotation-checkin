@@ -56,12 +56,32 @@ export const UNSURE = [
 ]
 export const UNSURE_NAME = Object.fromEntries(UNSURE)
 
-// Station 3 (Bee Book): ขั้นของบาร์โมเดลที่นักเรียนยังไม่มั่นใจ (ข้อ 5 ของ Exit Ticket)
+// Station 3 (นิทานบาร์โมเดล): ขั้นที่นักเรียนยังไม่มั่นใจ ตามสี่ขั้นตอนของคุณปู่ในนิทาน (ข้อ 5 ของ Exit Ticket)
+// id ต้องตรงกับ supabase/migrate_exit_story.sql
 export const BAR_UNSURE = [
-  ['draw', 'วาดบาร์จากโจทย์'], ['cut', 'ตัดส่วนที่เท่ากัน'], ['split', 'แบ่งส่วนเท่ากัน'],
-  ['write', 'เขียนสมการจากโจทย์'], ['none', 'มั่นใจทุกขั้น'],
+  ['read', 'อ่านเรื่องให้เข้าใจ'], ['plan', 'วาดแท่งจากเรื่อง'], ['solve', 'เขียนสมการและแก้สมการ'],
+  ['check', 'แทนค่าตรวจคำตอบ'], ['none', 'มั่นใจทุกขั้น'],
 ]
-export const BAR_UNSURE_NAME = Object.fromEntries(BAR_UNSURE)
+// ตัวเลือกชุดเดิม (ก่อนใช้นิทาน) ยังต้องแสดงชื่อได้ในคาบเก่า
+const BAR_UNSURE_OLD = [['draw', 'วาดบาร์จากโจทย์'], ['cut', 'ตัดส่วนที่เท่ากัน'], ['split', 'แบ่งส่วนเท่ากัน'], ['write', 'เขียนสมการจากโจทย์']]
+export const BAR_UNSURE_ALL = [...BAR_UNSURE.slice(0, -1), ...BAR_UNSURE_OLD, BAR_UNSURE[BAR_UNSURE.length - 1]]
+export const BAR_UNSURE_NAME = Object.fromEntries(BAR_UNSURE_ALL)
+
+// ชื่อเรื่องของแต่ละข้อใน Exit Ticket (ข้อเดียวกันมีหลายแบบในคลัง หน้าครูจึงสรุปตามข้อ ไม่ใช่ตามโจทย์)
+export const ET_TOPIC = {
+  1: 'อ่านแท่งแล้วเขียนสมการ', 2: 'ต่อกันหรือเทียบกัน', 3: 'หาจำนวนเดิม',
+  '4ก': 'เขียนสมการจากเรื่อง', '4ข': 'แก้สมการและตรวจคำตอบ',
+}
+// รวมคำถามที่เป็นข้อเดียวกัน (label เดียวกัน) ไว้ด้วยกัน คงลำดับตาม position
+export function etSlots(questions = []) {
+  const m = new Map()
+  for (const q of questions) {
+    const label = q.label ?? String(q.position)
+    if (!m.has(label)) m.set(label, { label, topic: ET_TOPIC[label] || q.question, hint: q.hint, qs: [] })
+    m.get(label).qs.push(q)
+  }
+  return [...m.values()]
+}
 
 // Station 1 (ตาชั่ง PhET): เรื่องที่ยังไม่มั่นใจ · id ต้องตรงกับ supabase/migrate_station1.sql
 export const BAL_UNSURE = [

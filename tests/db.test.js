@@ -16,7 +16,7 @@ import { checkDb } from '../src/health.js'
 const SQL = new URL('../supabase/', import.meta.url)
 const read = (f) => fs.readFileSync(new URL(f, SQL), 'utf8').replace(/create extension[^;]*;/gi, '')
 const MIGRATIONS = ['schema.sql', 'migrate_auto_advance.sql', 'migrate_fix_bugs.sql', 'migrate_game_station.sql',
-  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql', 'migrate_classrooms.sql', 'migrate_game_submit.sql']
+  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql', 'migrate_classrooms.sql', 'migrate_game_submit.sql', 'migrate_exit_story.sql']
 
 // สิ่งที่ Supabase มีให้อยู่แล้ว: role anon/authenticated, auth.jwt(), publication realtime
 async function newDb(files) {
@@ -96,7 +96,8 @@ const asTeacher = async (db) => {
 }
 
 test('ฐานข้อมูลเดิม (ห้องเดียว) รัน migrate_classrooms แล้วข้อมูลย้ายเข้าห้องแรกครบ รันซ้ำได้', async () => {
-  const db = await newDb(MIGRATIONS.filter((f) => f !== 'migrate_classrooms.sql'))
+  // ฐานข้อมูลรุ่นก่อนมีหลายห้อง (migrate_exit_story ต้องรันหลัง migrate_classrooms จึงยังไม่มีด้วย)
+  const db = await newDb(MIGRATIONS.filter((f) => f !== 'migrate_classrooms.sql' && f !== 'migrate_exit_story.sql'))
   const q = async (s, p) => (await db.query(s, p)).rows
   const before = await healthOf(db)
   assert.ok(before.issues.some((m) => /หลายห้องเรียน/.test(m)), 'หน้าครูควรเตือนว่ายังไม่รองรับหลายห้อง')
@@ -108,6 +109,7 @@ test('ฐานข้อมูลเดิม (ห้องเดียว) ร�
   const nStudents = (await q(`select count(*)::int n from students`))[0].n
 
   await db.exec(read('migrate_classrooms.sql')); await db.exec(read('migrate_classrooms.sql'))
+  await db.exec(read('migrate_exit_story.sql'))
   const rooms = await q(`select id, name from classrooms`)
   assert.equal(rooms.length, 1); assert.equal(rooms[0].name, 'ห้องเรียนของฉัน')
   assert.equal((await q(`select count(*)::int n from students where classroom_id = $1`, [rooms[0].id]))[0].n, nStudents)
@@ -158,6 +160,63 @@ test('สองห้องเรียน: นักเรียนเห็น
   await q(`delete from classrooms where id = $1`, [B])
   assert.equal((await q(`select count(*)::int n from students where id in ($1, $2)`, [b1, b2]))[0].n, 0)
   assert.equal((await q(`select classroom_id from class_sessions where id = $1`, [sB.id]))[0].classroom_id, null)
+})
+
+test('Station 3 คลังข้อสอบจากนิทาน: แต่ละคนได้ชุดของตัวเอง คงเดิมตลอดคาบ และตรวจตามชุดนั้น', async () => {
+  const db = await newDb(MIGRATIONS)
+  const q = async (s, p) => (await db.query(s, p)).rows
+  const one = async (s, p) => (await q(s, p))[0]?.r
+  await asTeacher(db)
+  await q(`delete from students`)
+  const ids = []
+  for (let n = 1; n <= 12; n++) ids.push((await q(`insert into students (number, name, group_no) values ($1, $2, 3) returning id`, [n, `ผึ้ง${n}`]))[0].id)
+  const bank = Object.fromEntries((await q(`select * from exit_ticket_questions where active`)).map((r) => [r.id, r]))
+  assert.equal(Object.keys(bank).length, 60, 'คลังข้อสอบควรมี 60 แถว (4 ข้อ × 12 แบบ โดยข้อ 4 มี 4ก กับ 4ข)')
+  const s = (await q(`select * from teacher_new_session('คาบนิทาน')`))[0]
+
+  const sets = new Set()
+  for (const id of ids) {
+    const ctx = await one(`select student_context($1) r`, [id])
+    assert.deepEqual(ctx.questions.map((x) => x.label), ['1', '2', '3', '4ก', '4ข'])
+    assert.ok(ctx.questions.every((x) => !('answer' in x) && !('correct_index' in x) && !('solution' in x)), 'ห้ามส่งคำตอบไปหน้านักเรียน')
+    const [a4, b4] = ctx.questions.slice(3).map((x) => bank[x.id])
+    assert.equal(a4.variant, b4.variant, 'ข้อ 4ก กับ 4ข ต้องเป็นเรื่องเดียวกัน')
+    const again = await one(`select student_context($1) r`, [id])
+    assert.deepEqual(again.questions.map((x) => x.id), ctx.questions.map((x) => x.id), 'ชุดเดิมทุกครั้งที่โหลด')
+    sets.add(ctx.questions.map((x) => x.id).join())
+  }
+  assert.ok(sets.size >= 10, `12 คนควรได้ชุดต่างกันเกือบทั้งหมด (ได้ ${sets.size} ชุด)`)
+
+  // กลุ่ม 3 รอบ 1 อยู่ S3: ส่งตามชุดของตัวเอง
+  await q(`select teacher_next_round($1)`, [s.id])
+  const code = (await q(`select code from station_codes where session_id = $1 and round = 1 and station_id = 3`, [s.id]))[0].code
+  const [me, other] = ids
+  const cid = (await one(`select student_check_in($1, 3, $2) r`, [me, code])).checkin_id
+  const mine = (await one(`select student_context($1) r`, [me])).questions.map((x) => bank[x.id])
+  const theirs = (await one(`select student_context($1) r`, [other])).questions.map((x) => bank[x.id])
+  const ans = (set, wrong = []) => Object.fromEntries(set.map((x) => [x.id, x.kind === 'number'
+    ? String(Number(x.answer) + (wrong.includes(x.label) ? 1 : 0)) : String(wrong.includes(x.label) ? (x.correct_index + 1) % 4 : x.correct_index)]))
+  if (theirs.some((x, i) => x.id !== mine[i].id))
+    await assert.rejects(q(`select student_submit_exit_ticket($1,$2,$3,$4,'plan')`, [cid, me, code, ans(theirs.filter((x, i) => x.id !== mine[i].id))]), /ยังตอบไม่ครบ/)
+  await assert.rejects(q(`select student_submit_exit_ticket($1,$2,$3,$4,'nope')`, [cid, me, code, ans(mine)]), /ขั้นที่ยังไม่มั่นใจ/)
+  let r = await one(`select student_submit_exit_ticket($1,$2,$3,$4,'plan') r`, [cid, me, code, ans(mine, ['2', '4ข'])])
+  assert.equal(r.status, 'in_progress'); assert.equal(r.score, 3); assert.deepEqual(r.wrong.map((w) => w.label), ['2', '4ข'])
+  assert.match(r.wrong[0].hint, /นิทานหน้า 22/)
+  r = await one(`select student_submit_exit_ticket($1,$2,$3,$4,'check') r`, [cid, me, code, ans(mine, ['4ข'])])
+  assert.equal(r.status, 'passed'); assert.equal(r.attempts, 2)
+  const done = await one(`select student_context($1) r`, [me])
+  assert.deepEqual(done.solutions.map((x) => x.id), mine.map((x) => x.id), 'เฉลยตรงกับชุดที่ได้')
+  const ev = (await q(`select evidence, details from checkins where id = $1`, [cid]))[0]
+  assert.match(ev.evidence, /ไม่มั่นใจ: แทนค่าตรวจคำตอบ/); assert.equal(ev.details.unsure, 'check')
+
+  // คาบใหม่ได้ชุดใหม่ (ส่วนใหญ่)
+  const s2 = (await q(`select * from teacher_new_session('คาบถัดไป')`))[0]
+  let changed = 0
+  for (const id of ids.slice(0, 6)) {
+    const a = (await one(`select student_context($1) r`, [id])).questions.map((x) => x.id).join()
+    if (!sets.has(a)) changed++
+  }
+  assert.ok(s2.id && changed >= 4, `คาบใหม่ควรได้โจทย์ใหม่ (เปลี่ยน ${changed}/6 คน)`)
 })
 
 test('สิทธิ์: คนนอก (anon) อ่านหรือเพิ่มห้องเรียนเองไม่ได้', async () => {
@@ -275,7 +334,7 @@ test(`คาบเรียนเต็ม 3 รอบ 6 คน${hasGame ? ' (�
     }
     if (st === 3) {
       if (how === 'stuck') {
-        for (let i = 0; i < 2; i++) await q(`select student_submit_exit_ticket($1,$2,$3,$4,'cut')`, [cid, s.id, code, answers([qs[1], qs[2]].map((x) => x.label ?? String(x.position)))])
+        for (let i = 0; i < 2; i++) await q(`select student_submit_exit_ticket($1,$2,$3,$4,'cut')`, [cid, s.id, code, answers(['2', '3'])])
         return cid
       }
       await q(`select student_submit_exit_ticket($1,$2,$3,$4,'cut')`, [cid, s.id, code, answers()])

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { BEE, modeTh, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE, BAR_UNSURE_NAME, BAL_UNSURE, BAL_UNSURE_NAME } from '../config'
+import { BEE, modeTh, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE_ALL, BAR_UNSURE_NAME, BAL_UNSURE, BAL_UNSURE_NAME, etSlots } from '../config'
 import { useNow, useLocal } from '../hooks'
 import { teacherNeeds } from '../needs'
 import { sessionSummary, summaryText } from '../summary'
@@ -396,9 +396,12 @@ function DashView({ d, reload, toast, onRoster }) {
   // Exit Ticket
   const et = checkins.filter((c) => c.station_id === 3 && c.max_score)
   const avg = et.length ? et.reduce((n, c) => n + c.score, 0) / et.length : null
-  const perQ = questions.map((q) => {
-    const a = answers.filter((x) => x.question_id === q.id)
-    return { q, pct: a.length ? Math.round((a.filter((x) => x.is_correct).length / a.length) * 100) : 0 }
+  // แต่ละข้อมีหลายแบบในคลัง: รวมคำตอบของทุกแบบในข้อเดียวกัน
+  const slots = etSlots(questions)
+  const perQ = slots.map((sl) => {
+    const ids = new Set(sl.qs.map((q) => q.id))
+    const a = answers.filter((x) => ids.has(x.question_id))
+    return { sl, pct: a.length ? Math.round((a.filter((x) => x.is_correct).length / a.length) * 100) : 0 }
   })
 
   // Station 1 (ตาชั่ง): เรื่องที่ยังไม่มั่นใจ
@@ -413,7 +416,7 @@ function DashView({ d, reload, toast, onRoster }) {
 
   // Station 3 (Bee Book): ขั้นของบาร์โมเดลที่ยังไม่มั่นใจ และจำนวนครั้งที่ส่ง
   const exits = checkins.filter((c) => c.details?.kind === 'exit')
-  const barCount = BAR_UNSURE.map(([id, name]) => ({ id, name, n: exits.filter((c) => c.details.unsure === id).length }))
+  const barCount = BAR_UNSURE_ALL.map(([id, name]) => ({ id, name, n: exits.filter((c) => c.details.unsure === id).length }))
   const retried = exits.filter((c) => (c.details.attempts || 1) > 1).length
   const notYet = exits.filter((c) => c.status !== 'passed').length
 
@@ -624,11 +627,11 @@ function DashView({ d, reload, toast, onRoster }) {
               <>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '4px 0 16px' }}>
                   <span className="mono b-big">{avg.toFixed(1)}</span>
-                  <span className="muted small">/ {questions.length} คะแนนเฉลี่ย · ส่งแล้ว {et.length} คน</span>
+                  <span className="muted small">/ {slots.length} คะแนนเฉลี่ย · ส่งแล้ว {et.length} คน</span>
                 </div>
-                {perQ.map(({ q, pct }, i) => (
-                  <div key={q.id} className="b-q">
-                    <div className="b-q-top"><span title={q.question}>ข้อ {q.label || i + 1} · {q.question}</span><b className="mono">{pct}%</b></div>
+                {perQ.map(({ sl, pct }) => (
+                  <div key={sl.label} className="b-q">
+                    <div className="b-q-top"><span title={sl.qs.length > 1 ? `${sl.qs.length} แบบในคลังข้อสอบ` : sl.topic}>ข้อ {sl.label} · {sl.topic}</span><b className="mono">{pct}%</b></div>
                     <div className="b-bar green"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
                   </div>
                 ))}
@@ -794,7 +797,8 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload,
         )}
         {myAns.length > 0 && (
           <ol className={"ans" + (questions.some((q) => q.label) ? " labeled" : "")}>
-            {questions.map((q) => {
+            {/* เฉพาะข้อที่นักเรียนคนนี้ได้ (แต่ละคนได้แบบไม่เหมือนกัน) */}
+            {questions.filter((q) => myAns.some((x) => x.question_id === q.id)).map((q) => {
               const a = myAns.find((x) => x.question_id === q.id)
               return <li key={q.id} className={a?.is_correct ? 'ok' : 'bad'}>{q.label ? `${q.label}. ` : ''}{q.question}<br /><b>{!a ? '–' : q.kind === 'number' ? `${a.answer_text ?? '–'}${q.unit ? ` ${q.unit}` : ''}` : q.choices?.[a.answer_index]}</b> <span className="ans-tag">{a?.is_correct ? 'ถูก' : 'ผิด'}</span></li>
             })}
@@ -1322,8 +1326,8 @@ function SummaryView({ d, toast }) {
         <section className="panel">
           <div className="b-panel-head"><h2>Exit Ticket รายข้อ</h2><span className="lbl">ตอบถูก (คำตอบล่าสุดของแต่ละคน)</span></div>
           {sum.perQ.every((p) => !p.n) ? <p className="muted">ยังไม่มีคนส่ง Exit Ticket</p> : sum.perQ.map((p) => (
-            <div key={p.q.id} className="b-q">
-              <div className="b-q-top"><span><b>ข้อ {p.label}</b> {p.q.question}</span><b className="mono">{p.pct ?? '–'}%</b></div>
+            <div key={p.label} className="b-q">
+              <div className="b-q-top"><span><b>ข้อ {p.label}</b> {p.topic}</span><b className="mono">{p.pct ?? '–'}%</b></div>
               <div className={'b-bar' + (p.pct >= 70 ? ' green' : '')}><i style={{ transform: `scaleX(${(p.pct || 0) / 100})` }} /></div>
             </div>
           ))}

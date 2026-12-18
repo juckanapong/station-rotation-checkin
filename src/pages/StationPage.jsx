@@ -877,8 +877,9 @@ function GameManual({ station, student, local, onDone, note, onBack }) {
   )
 }
 
-// Station 3: Exit Ticket บาร์โมเดลตาม Bee Book ไล่ทีละขั้น วาดบาร์ → ตัดส่วนที่เท่ากัน → แบ่งส่วนเท่ากัน → โจทย์ปัญหา
-// ผ่านเมื่อถูกอย่างน้อย rules.min_correct ข้อ (ตรวจที่เซิร์ฟเวอร์) ยังไม่ผ่านบอกข้อที่ผิดพร้อมหน้า Bee Book แล้วส่งใหม่ได้
+// Station 3: อ่านนิทาน "ผจญภัยไขปริศนาบาร์โมเดล" แล้วทำ Exit Ticket ที่สุ่มจากคลังข้อสอบ (แต่ละคนได้โจทย์ไม่เหมือนกัน)
+// ผ่านเมื่อถูกอย่างน้อย rules.min_correct ข้อ (ตรวจที่เซิร์ฟเวอร์) ยังไม่ผ่านบอกข้อที่ผิดพร้อมหน้านิทานที่ควรอ่าน แล้วส่งใหม่ได้
+// rules.book_url (ถ้ามี) = ลิงก์นิทานให้นักเรียนเปิดอ่านบนมือถือ
 function ExitTicket({ ctx, station, mine, student, local, onDone }) {
   const qs = ctx.questions
   // ฐานข้อมูลยังไม่ได้รัน migrate_exit_ticket_bar.sql → ใช้แบบเดิม
@@ -928,16 +929,19 @@ function BarExitTicket({ qs, station, mine, student, local, onDone }) {
         <h2>ที่สถานีนี้ ฉันจะ…</h2>
         <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
         <ul className="can-do">
-          <li><StationHex color={BEE[3].color} size={16} />อ่านบาร์โมเดลแล้วเขียนเป็นสมการได้</li>
-          <li><StationHex color={BEE[3].color} size={16} />แก้สมการด้วยการตัดส่วนที่เท่ากันออก แล้วแบ่งส่วนที่เหลือ</li>
-          <li><StationHex color={BEE[3].color} size={16} />เปลี่ยนโจทย์ปัญหาเป็นสมการ แล้วตรวจคำตอบได้</li>
+          <li><StationHex color={BEE[3].color} size={16} />วาดแท่งแทนจำนวนจากเรื่องได้ ทั้งต่อกัน เทียบกัน และแบ่งเท่า ๆ กัน</li>
+          <li><StationHex color={BEE[3].color} size={16} />เขียนสมการจากแท่ง แล้วแก้สมการได้</li>
+          <li><StationHex color={BEE[3].color} size={16} />แทนค่ากลับไปตรวจคำตอบได้</li>
         </ul>
-        <p className="bb-note">อ่าน Bee Book ตัวอย่างที่ 1–5 (หน้า 16–27) ก่อน แล้วทำ Exit Ticket ด้านล่าง</p>
+        <p className="bb-note">อ่านนิทาน <b>ผจญภัยไขปริศนาบาร์โมเดล</b> ให้ถึงหน้า 28 (ตัวเลขที่หายไปครบ 5 ข้อ) แล้วทำ Exit Ticket ด้านล่าง</p>
+        {station?.rules?.book_url && (
+          <a className="btn block bb-book" href={station.rules.book_url} target="_blank" rel="noreferrer">เปิดอ่านนิทาน</a>
+        )}
       </section>
 
       <form className="card game-form exit-form" onSubmit={submit} ref={topRef}>
         <h2>Exit Ticket</h2>
-        <p className="muted exit-sub">ตอบถูก {need} จาก {qs.length} ข้อขึ้นไปจึงผ่าน ยังไม่ผ่านแก้แล้วส่งใหม่ได้</p>
+        <p className="muted exit-sub">โจทย์ของแต่ละคนไม่ซ้ำกัน ตอบถูก {need} จาก {qs.length} ข้อขึ้นไปจึงผ่าน ยังไม่ผ่านแก้แล้วส่งใหม่ได้</p>
 
         {last && (
           // ส่งเมื่อกี้ (ไม่ใช่รีเฟรช) → เฉลยทีละข้อ: ถูกเด้งสีน้ำผึ้ง ผิดเป็นสีแดงแล้วสั่น จากนั้นคำแนะนำค่อยขึ้น
@@ -1009,18 +1013,18 @@ function BarExitTicket({ qs, station, mine, student, local, onDone }) {
   )
 }
 
-// บาร์โมเดลแบบ Bee Book: แต่ละแถวคือบาร์ 1 แท่ง ความยาวตามค่าจริง ส่วนที่ตัดออกเป็นเส้นประ
+// บาร์โมเดลแบบในนิทาน: แต่ละแถวคือแท่ง 1 แท่ง ความยาวตามค่าจริง ส่วนที่ยังไม่รู้ (x) เป็นสีฟ้า ส่วนที่ตัดออกหรือยังขาดเป็นเส้นประ
 function BarFigure({ fig, small }) {
   const rows = fig?.rows || []
   const sum = (r) => r.reduce((n, s) => n + (Number(s.w) || 1), 0)
   const max = Math.max(1, ...rows.map(sum))
-  const label = rows.map((r, i) => `บาร์${i === 0 ? 'บน' : 'ล่าง'}: ${r.map((s) => s.ghost ? `${s.t} (ตัดออก)` : s.t).join(', ')}`).join(' · ')
+  const label = rows.map((r, i) => `แท่ง${i === 0 ? 'บน' : 'ล่าง'}: ${r.map((s) => s.ghost ? `${s.t} (เส้นประ)` : s.t).join(', ')}`).join(' · ')
   return (
     <div className={'bar-fig' + (small ? ' small' : '')} role="img" aria-label={label}>
       {rows.map((r, i) => (
         <div key={i} className="bar-row" style={{ width: `${(sum(r) / max) * 100}%` }}>
           {r.map((s, j) => (
-            <span key={j} className={'bar-seg' + (s.ghost ? ' ghost' : '') + (i > 0 ? ' total' : '')} style={{ flexGrow: Number(s.w) || 1 }}>{s.t}</span>
+            <span key={j} className={'bar-seg' + (s.ghost ? ' ghost' : s.x ? ' unk' : '') + (i > 0 ? ' total' : '')} style={{ flexGrow: Number(s.w) || 1 }}>{s.t}</span>
           ))}
         </div>
       ))}
@@ -1034,7 +1038,7 @@ function Solutions({ list }) {
   return (
     <section className="card sol">
       <h2>เฉลยทีละขั้น</h2>
-      <p className="muted">ทบทวนก่อนย้ายสถานี วิธีเดียวกับใน Bee Book</p>
+      <p className="muted">ทบทวนก่อนย้ายสถานี วิธีเดียวกับในนิทาน</p>
       <ol className="sol-list">
         {list.map((s) => (
           <li key={s.id}>

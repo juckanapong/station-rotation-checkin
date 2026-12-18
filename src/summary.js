@@ -1,6 +1,6 @@
 // สรุปหลังคาบ: ใครต้องตามต่อ · กลุ่มสอนซ่อมคาบหน้า · Exit Ticket รายข้อ · เวลาเฉลี่ยต่อสถานี
 // คำนวณจากข้อมูลชุดเดียวกับ Dashboard (ไม่ต้องเพิ่มอะไรในฐานข้อมูล)
-import { UNSURE, BAR_UNSURE, BAL_UNSURE, roundFor } from './config'
+import { UNSURE, BAR_UNSURE_ALL, BAL_UNSURE, roundFor, etSlots } from './config'
 
 const byNumber = (a, b) => a.group_no - b.group_no || a.number - b.number
 
@@ -39,19 +39,21 @@ export function sessionSummary({ students, checkins, questions = [], answers = [
   })
   topics('balance', BAL_UNSURE, 'บอกเองที่ S1 ตาชั่ง')
   topics('game', UNSURE, 'บอกเองที่ S2 เกม')
-  topics('exit', BAR_UNSURE, 'บอกเองที่ S3 บาร์โมเดล')
+  topics('exit', BAR_UNSURE_ALL, 'บอกเองที่ S3 บาร์โมเดล')
 
   const exitIds = new Set(mine.filter((c) => c.station_id === 3).map((c) => c.id))
   const ans = answers.filter((a) => exitIds.has(a.checkin_id))
   const studentOf = Object.fromEntries(mine.map((c) => [c.id, c.student_id]))
-  const perQ = questions.map((q) => {
-    const a = ans.filter((x) => x.question_id === q.id)
+  // ข้อเดียวกันมีหลายแบบในคลังข้อสอบ: รวมทุกแบบเป็นข้อเดียว
+  const perQ = etSlots(questions).map((sl) => {
+    const qids = new Set(sl.qs.map((q) => q.id))
+    const a = ans.filter((x) => qids.has(x.question_id))
     const wrong = a.filter((x) => !x.is_correct).map((x) => name(studentOf[x.checkin_id])).filter(Boolean).sort(byNumber)
-    return { q, label: q.label ?? String(q.position), n: a.length, right: a.length - wrong.length,
+    return { label: sl.label, topic: sl.topic, hint: sl.hint, n: a.length, right: a.length - wrong.length,
       pct: a.length ? Math.round(((a.length - wrong.length) / a.length) * 100) : null, wrong }
   })
   perQ.forEach((p) => {
-    if (p.wrong.length) reteach.push({ id: `q-${p.q.id}`, title: `Exit Ticket ข้อ ${p.label}`, from: p.q.hint ? `ทบทวน ${p.q.hint}` : 'ยังตอบผิดอยู่', who: p.wrong, question: p.q.question })
+    if (p.wrong.length) reteach.push({ id: `q-${p.label}`, title: `Exit Ticket ข้อ ${p.label}`, from: p.hint ? `ทบทวน ${p.hint}` : 'ยังตอบผิดอยู่', who: p.wrong, question: p.topic })
   })
   reteach.sort((a, b) => b.who.length - a.who.length)
 

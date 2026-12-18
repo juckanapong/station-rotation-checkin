@@ -10,7 +10,9 @@ const BAL_NEXT = {
   check: 'ทุกครั้งที่ได้ค่า x ให้แทนค่ากลับลงไปในสมการ ดูว่าสองข้างเท่ากันไหม',
 }
 const GAME_NEXT = { addsub: ['u2l1'], muldiv: ['u2l2'], twostep: ['u2l3'], bar: ['u3l1', 'u3l3'] }
-const BAR_LABEL = { draw: '1', cut: '2', split: '3', write: '4ก' }
+// ขั้นที่ไม่มั่นใจ → ข้อใน Exit Ticket ที่ใช้ขั้นนั้น (เอาหน้านิทานจากข้อนั้นมาแนะนำ) · draw/cut/split/write เป็นตัวเลือกชุดเดิม
+const BAR_LABEL = { plan: '1', solve: '4ก', check: '4ข', draw: '1', cut: '2', split: '3', write: '4ก' }
+const BAR_TODO = { read: 'อ่านนิทานหน้า 34 (สี่ขั้นตอนของคุณปู่) แล้วฝึกถามตัวเองว่ารู้อะไร กำลังหาอะไร หน่วยอะไร' }
 
 export function myRecap({ checkins, questions }) {
   const c = Object.fromEntries((checkins || []).map((x) => [x.station_id, x]))
@@ -38,10 +40,10 @@ export function myRecap({ checkins, questions }) {
   const d3 = c[3]?.details?.kind === 'exit' ? c[3].details : null
   if (d3?.unsure && d3.unsure !== 'none') {
     const h = hintOf(BAR_LABEL[d3.unsure])
-    next.push({ st: 3, topic: BAR_UNSURE_NAME[d3.unsure], todo: h ? `อ่าน ${h} อีกครั้ง` : 'อ่าน Bee Book เรื่องบาร์โมเดลอีกครั้ง' })
+    next.push({ st: 3, topic: BAR_UNSURE_NAME[d3.unsure], todo: BAR_TODO[d3.unsure] || (h ? `อ่าน ${h} อีกครั้ง` : 'อ่านนิทานบาร์โมเดลอีกครั้ง') })
   }
   // ข้อ Exit Ticket ที่ยังผิดตอนส่งครั้งล่าสุด (เฉพาะคนที่ยังไม่ผ่าน S3)
-  // หน้า Bee Book ซ้ำกับเรื่องที่บอกว่าไม่มั่นใจแล้ว ไม่ต้องขึ้นซ้ำ
+  // หน้านิทานซ้ำกับเรื่องที่บอกว่าไม่มั่นใจแล้ว ไม่ต้องขึ้นซ้ำ
   const seen = new Set(d3?.unsure ? [hintOf(BAR_LABEL[d3.unsure])] : [])
   if (d3 && c[3].status !== 'passed') (d3.wrong || []).forEach((label) => {
     const h = hintOf(label)

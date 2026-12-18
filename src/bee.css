@@ -619,6 +619,9 @@
 .bar-fig .bar-row { display: flex; gap: 0; margin: 0; min-width: 0; }
 .bar-seg { flex: 1 1 0; min-width: 0; display: grid; place-items: center; height: 40px; line-height: 1; padding: 0 2px; background: var(--green-soft); border: 1.5px solid var(--green); margin: 0 -1.5px -1.5px 0; font-family: var(--font-display); font-weight: 600; font-size: 17px; color: var(--ink); white-space: nowrap; overflow: hidden; }
 .bar-seg.total { background: var(--paper); }
+.bar-seg.unk { background: #dcecfa; } /* ส่วนที่ยังไม่รู้ค่า สีฟ้าแบบในนิทาน */
+.bar-seg { min-width: fit-content; padding: 0 6px; white-space: nowrap; }
+.bb-book { margin-top: 12px; }
 .bar-seg.ghost { background: transparent; border-style: dashed; border-color: var(--faint); color: var(--faint); font-weight: 400; }
 .bar-fig.small { max-width: 320px; margin: 8px 0; }
 .bar-fig.small .bar-seg { height: 32px; font-size: 15px; }
