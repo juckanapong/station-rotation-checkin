@@ -658,9 +658,6 @@
 /* QR เช็คอินที่เปลี่ยนทุกรอบ (จอห้องเรียน และจอที่สถานี) */
 .code-qr { display: inline-block; background: #fff; border-radius: var(--r-inner); padding: 8px; line-height: 0; flex: none; }
 .code-qr img, .code-qr i { display: block; width: 100%; aspect-ratio: 1; }
-.sc-codeqr { display: flex; align-items: center; gap: 1.2vw; }
-.sc-qr { width: min(9vw, 17vh); }
-.sc-codeqr .sc-code { flex: 1; font-size: min(5.2vw, 8.6vh); }
 .dsp-codeqr { display: flex; align-items: center; gap: 4vw; }
 .dsp-qr { width: min(34vw, 46vh); border-radius: var(--r-card); padding: 14px; }
 .dsp-code-col { display: flex; flex-direction: column; align-items: center; gap: 2.6vh; }
@@ -693,9 +690,9 @@
 
 /* จอห้องเรียน: รวงของกลุ่ม แถบประกาศสด และฉลองรวงเต็ม */
 .screen .sc-timer { font-size: min(14.6vw, 17.5vh); }
+.screen .sc-code { font-size: min(6vw, 10vh); }
 .screen .sc-st { gap: 1vh; justify-content: flex-start; padding-top: 2vh; padding-bottom: 2vh; }
 .screen .sc-st-foot { margin-top: auto; }
-.screen .sc-qr { width: min(8vw, 11vh); }
 .sc-hive-wrap { display: flex; justify-content: center; }
 .sc-hive { --hx: min(4.6vh, calc(25vw / (var(--n) + 2.4))); }
 .sc-hive .hive-cell { font-size: max(13px, calc(var(--hx) * .4)); }

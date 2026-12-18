@@ -4,7 +4,7 @@ import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
 import { beeLine } from '../commentary'
-import { BeeLogo, Bee, StationHex, RoundMarks, Digits, CodeQr, Hive, hiveCount, CountUp } from '../bee.jsx'
+import { BeeLogo, Bee, StationHex, RoundMarks, Digits, Hive, hiveCount, CountUp } from '../bee.jsx'
 
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
@@ -224,7 +224,7 @@ export default function ScreenPage() {
           <h1 className="sc-h1">รอบที่ {round} จาก 3</h1>
           <RoundMarks round={round} pct={pct} className="sc-marks" />
         </div>
-        <span className="sc-hint">สแกน QR ของสถานีตัวเอง เข้าได้ทันที</span>
+        <span className="sc-hint">สแกน QR ที่โต๊ะสถานี แล้วใส่รหัสบนจอนี้</span>
       </div>
 
       <div className="sc-mid">
@@ -264,10 +264,7 @@ export default function ScreenPage() {
                 <span className="sc-st-tag mono"><StationHex color={BEE[st].color} size={34} id={st} />S{st}</span>
                 <span className="sc-st-group kanit">กลุ่ม {g}</span>
               </div>
-              <div className="sc-codeqr">
-                <CodeQr stationId={st} code={code} className="sc-qr" />
-                <div className="sc-code mono" key={code || 'none'}>{code || '----'}</div>
-              </div>
+              <div className="sc-code mono" key={code || 'none'}>{code || '----'}</div>
               <div className="sc-hive-wrap">
                 <Hive members={members} group={g} fresh={fresh} className="sc-hive" />
               </div>
@@ -412,7 +409,7 @@ function Finale({ hives }) {
   )
 }
 
-// ผึ้งผู้ช่วยครู: เกาะปลายแถบเวลาแล้วเลื่อนไปตามเวลา (ไม่ทับตัวเลข รหัส QR)
+// ผึ้งผู้ช่วยครู: เกาะปลายแถบเวลาแล้วเลื่อนไปตามเวลา (ไม่ทับตัวเลขและรหัส)
 // มีคนผ่านสถานี → บินไปลอยเหนือการ์ดสถานีนั้น หยดน้ำผึ้งลงช่องรวงของคนนั้น แล้วบินกลับ (ทีละคนตามคิว)
 // นาทีสุดท้าย: หน้าตกใจ โยกถี่ขึ้น · ปิดการเคลื่อนไหว / แผนที่หมุนอยู่ / คิวยาว → เติมช่องทันที ไม่บิน
 const FLY_MS = 3200
