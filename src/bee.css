@@ -656,7 +656,7 @@
 .ga-unsure { margin-top: 18px; }
 .ga-unsure legend { font-family: var(--font-display); font-weight: 500; font-size: 18px; margin-bottom: 8px; }
 .game-auto > .btn.block { margin-top: 16px; }
-.ga-manual { display: block; margin: 14px auto 0; font-size: 15px; }
+.ga-manual { display: block; min-height: 44px; margin: 8px auto 0; font-size: 15px; }
 @keyframes ga-pop { from { transform: scale(.4); } 70% { transform: scale(1.12); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .ga-missions li.met .ga-hex { animation: none; } }
 
@@ -681,7 +681,7 @@
 .hive-row + .hive-row { margin-top: calc(var(--hx) * -.2); }
 .hive-row.off .hive-lbl + .hive-cell { margin-left: calc(var(--hx) * .56); }
 .hive-lbl { width: calc(var(--hx) * .95); font-size: calc(var(--hx) * .42); font-weight: 600; color: var(--c); }
-.hive-cell { width: var(--hx); height: calc(var(--hx) * 1.15); display: grid; place-items: center; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--cream-2); color: var(--muted); font-size: calc(var(--hx) * .34); font-variant-numeric: tabular-nums; transition: background-color .4s var(--ease); }
+.hive-cell { width: var(--hx); height: calc(var(--hx) * 1.15); display: grid; place-items: center; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--cream-2); color: var(--muted); font-size: max(13px, calc(var(--hx) * .34)); font-variant-numeric: tabular-nums; transition: background-color .4s var(--ease); }
 .hive-cell.on { background: var(--honey); color: var(--ink); }
 .hive-cell.me { font-weight: 700; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .hive-cell.fresh { animation: hive-pop .8s var(--ease) .25s both; }
@@ -1208,3 +1208,28 @@
 .b-review-st { display: inline-block; min-width: 26px; margin-right: 8px; font-family: var(--font-num); font-weight: 600; color: color-mix(in srgb, var(--c) 82%, #000); }
 .b-review .link { margin-top: 10px; }
 .b-review-notes { margin: 14px 0 0; }
+
+/* ---------------------------------------------------------------
+   หัวหน้านักเรียนแบบกระชับ (ชุดปรับ UI 3): สถานี · ชื่อ · เวลา · ตัวฉัน อยู่ในหัวเดียว งานขึ้นเร็ว
+   --------------------------------------------------------------- */
+.bs-head-in { padding: 12px 16px 16px; }
+.bs-brand { margin-bottom: 6px; }
+.bs-tag { margin: 0; gap: 6px; }
+.bs-home { display: inline-flex; padding: 9px; margin: -9px -5px -9px -9px; border-radius: 12px; } /* พื้นที่กด 44px โดยไม่ดันแถว */
+.bs-home:focus-visible { outline: 3px solid var(--honey); outline-offset: 2px; }
+.bs-head h1 { margin: 2px 0 0; font-size: 24px; line-height: 1.3; }
+.bs-head p { font-size: 14px; }
+/* เวลา: แถวเดียว ตัวเลขซ้าย แถบเวลาขวา */
+.bs-timer { margin-top: 10px; padding: 10px 16px; border-radius: 18px; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; }
+.bs-timer b { font-size: 36px; }
+.bs-timer .b-track { margin-top: 0; }
+.bs-timer.is-soon { padding-right: 72px; }
+.bs-hurry { top: 50%; margin-top: -26px; right: 10px; }
+.bs-soon-msg { grid-column: 1 / -1; }
+/* ตัวฉัน: บรรทัดเดียวใต้เวลา */
+.bs-me { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; font-size: 15px; color: var(--ink-2); }
+.bs-me b { color: var(--ink); font-weight: 600; }
+.bs-me .link { min-height: 44px; padding: 0 4px; }
+.bee-st .wrap { padding-top: 14px; }
+/* ปุ่มหลักตอนยังกดไม่ได้: พื้นครีม ตัวหนังสือเทาเข้ม อ่านได้ (เดิมเป็นขาวบนสีสถานีจาง) */
+.bee-st .btn.primary:disabled { background: var(--cream-2); border-color: var(--cream-2); color: var(--muted); opacity: 1; filter: none; }

@@ -132,19 +132,20 @@ export default function StationPage() {
     <div className="bee bee-st" style={{ '--c': bee.color, '--soft': bee.soft, '--line-c': bee.line }}>
       <header className="bs-head">
         <div className="bs-head-in">
+          {/* แถวบน: สถานีนี้ (โลโก้กดกลับหน้าแรก) · ห้องและรอบ */}
           <div className="bs-brand">
-            <Link to="/" className="b-brand" aria-label="กลับหน้าแรก"><BeeLogo size={28} /><div><b>Bee Math</b></div></Link>
+            <div className="bs-tag">
+              <Link to="/" className="bs-home" aria-label="Bee Math กลับหน้าแรก"><BeeLogo size={26} /></Link>
+              <StationHex color={bee.color} size={22} id={stationId} play delay={250} key={stationId} />
+              <b className="mono">S{stationId}</b>
+              {station && <span>{modeTh(station.mode)}</span>}
+            </div>
             <span className="bs-chips">
               {ctx?.classroom && <span className="bs-round">{ctx.classroom.name}</span>}
-              {session?.status === 'running' && <span className="bs-round mono">รอบที่ {session.current_round}/3</span>}
+              {session?.status === 'running' && <span className="bs-round mono">รอบ {session.current_round}/3</span>}
             </span>
           </div>
           <h1>{station?.name || '…'}</h1>
-          <div className="bs-tag">
-            <StationHex color={bee.color} size={24} id={stationId} play delay={250} key={stationId} />
-            <b className="mono">S{stationId}</b>
-            {station && <span>{modeTh(station.mode)}</span>}
-          </div>
           {station?.subtitle && <p>{station.subtitle}</p>}
           {session?.status === 'running' && (
             <div className={'bs-timer' + (soon ? ' is-soon' : '')}>
@@ -152,6 +153,12 @@ export default function StationPage() {
               {soon && <span className="bs-hurry"><Bee mood="wow" size={52} quiet /></span>}
               <div className="b-track"><i style={{ transform: `scaleX(${remaining === null ? 0 : Math.min(1, Math.max(0, 1 - remaining / (session.round_minutes * 60000)))})` }} /></div>
               {soon && <p className="bs-soon-msg" role="status">{soonMsg}</p>}
+            </div>
+          )}
+          {student && (
+            <div className="bs-me">
+              <span>กลุ่ม {student.group_no} · <b>{student.number}. {student.name}</b></span>
+              <button className="link" onClick={() => setStudentId(null)}>ไม่ใช่ฉัน</button>
             </div>
           )}
         </div>
@@ -187,7 +194,6 @@ export default function StationPage() {
             reload={load}
             scanned={scanned}
             onScanUsed={() => setScan(null)}
-            onChangeStudent={() => setStudentId(null)}
           />
         )}
       </main>
@@ -305,22 +311,14 @@ function PickStudent({ students, onPick, stationId, round }) {
   )
 }
 
-function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScanUsed, onChangeStudent }) {
+function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScanUsed }) {
   const session = ctx.session
   const sessionKey = `src_ci_${session?.id}_${stationId}_${student.id}`
   const [local, setLocal] = useLocal(sessionKey, null) // { checkin_id, code }
   const mine = ctx.my_checkins.find((c) => c.station_id === stationId)
   const passedAll = useMemo(() => ctx.my_checkins.filter((c) => c.status === 'passed').map((c) => c.station_id), [ctx])
 
-  const header = (
-    <div className="who">
-      <div>
-        <small>กลุ่ม {student.group_no}</small>
-        <b>{student.number}. {student.name}</b>
-      </div>
-      <button className="link" onClick={onChangeStudent}>ไม่ใช่ฉัน</button>
-    </div>
-  )
+  const header = null // ชื่อนักเรียนและปุ่ม "ไม่ใช่ฉัน" อยู่ในส่วนหัวของหน้า (StationPage)
 
   if (session?.status === 'ended') {
     return (
