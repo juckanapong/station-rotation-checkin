@@ -100,6 +100,22 @@ function Login() {
 
 // ---------------------------------------------------------------------
 
+// เช็คอิน รหัสสถานี และคำตอบ Exit Ticket ของคาบหนึ่ง
+async function loadSession(sessionId) {
+  const [c, k] = await Promise.all([
+    supabase.from('checkins').select('*').eq('session_id', sessionId),
+    supabase.from('station_codes').select('*').eq('session_id', sessionId),
+  ])
+  if (c.error || k.error) return { error: c.error || k.error }
+  let answers = []
+  const ids = c.data.map((x) => x.id)
+  if (ids.length) {
+    const a = await supabase.from('exit_ticket_answers').select('*').in('checkin_id', ids)
+    if (!a.error) answers = a.data
+  }
+  return { checkins: c.data, codes: k.data, answers }
+}
+
 function useTeacherData() {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
@@ -117,17 +133,9 @@ function useTeacherData() {
     const session = ses.data[0] || null
     let checkins = [], codes = [], answers = []
     if (session) {
-      const [c, k] = await Promise.all([
-        supabase.from('checkins').select('*').eq('session_id', session.id),
-        supabase.from('station_codes').select('*').eq('session_id', session.id),
-      ])
-      if (c.error || k.error) { setErr(errMsg(c.error || k.error)); return }
-      checkins = c.data; codes = k.data
-      const ids = checkins.map((x) => x.id)
-      if (ids.length) {
-        const a = await supabase.from('exit_ticket_answers').select('*').in('checkin_id', ids)
-        if (!a.error) answers = a.data
-      }
+      const r = await loadSession(session.id)
+      if (r.error) { setErr(errMsg(r.error)); return }
+      ;({ checkins, codes, answers } = r)
     }
     setErr('')
     setD({ session, students: stu.data, stations: sta.data, questions: q.data, checkins, codes, answers })
@@ -1036,11 +1044,58 @@ function TableView({ d, reload, toast }) {
   )
 }
 
+const sessionTitle = (s) => `${s.title || 'Station Rotation'} · ${new Date(s.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}`
+
+// รายการคาบล่าสุด ไว้เลือกดูสรุปคาบก่อน ๆ (โหลดใหม่เมื่อเริ่มคาบใหม่)
+function useSessionList(latestId) {
+  const [list, setList] = useState([])
+  useEffect(() => {
+    let live = true
+    supabase.from('class_sessions').select('id, title, created_at, status').order('created_at', { ascending: false }).limit(30)
+      .then(({ data }) => { if (live && data) setList(data) })
+    return () => { live = false }
+  }, [latestId])
+  return list
+}
+
 function SummaryView({ d, toast }) {
-  const { session, students, checkins, questions, answers } = d
-  const sum = useMemo(() => sessionSummary({ students, checkins, questions, answers, session }), [students, checkins, questions, answers, session])
+  const list = useSessionList(d.session?.id)
+  const [pick, setPick] = useState(null) // null = คาบล่าสุด
+  const [past, setPast] = useState(null) // { session, checkins, answers } ของคาบที่เลือก
+  const [pastErr, setPastErr] = useState('')
+  const viewing = pick && pick !== d.session?.id ? pick : null
+  useEffect(() => {
+    if (!viewing) { setPast(null); setPastErr(''); return }
+    let live = true
+    setPast(null); setPastErr('')
+    Promise.all([supabase.from('class_sessions').select('*').eq('id', viewing).single(), loadSession(viewing)]).then(([s, r]) => {
+      if (!live) return
+      if (s.error || r.error) return setPastErr(errMsg(s.error || r.error))
+      setPast({ session: s.data, checkins: r.checkins, answers: r.answers })
+    })
+    return () => { live = false }
+  }, [viewing])
+
+  const src = viewing ? past : d
+  const { students, questions } = d
+  const session = src?.session, checkins = src?.checkins, answers = src?.answers
+  const sum = useMemo(() => (session ? sessionSummary({ students, checkins, questions, answers, session }) : null), [students, checkins, questions, answers, session])
+
+  const picker = list.length > 1 && (
+    <label className="b-sum-pick no-print">
+      <span>ดูคาบ</span>
+      <select value={viewing || d.session?.id || ''} onChange={(e) => setPick(e.target.value === String(d.session?.id) ? null : e.target.value)}>
+        {list.map((s) => (
+          <option key={s.id} value={s.id}>{sessionTitle(s)}{s.id === d.session?.id ? (s.status === 'ended' ? ' (ล่าสุด)' : ' (กำลังสอน)') : ''}</option>
+        ))}
+      </select>
+    </label>
+  )
+  if (viewing && !past) return (
+    <div className="b-sum">{picker}{pastErr ? <div className="alert">โหลดคาบนี้ไม่ได้: {pastErr}</div> : <Skeleton className="panel" rows={[60, 100, 100]} />}</div>
+  )
   if (!session) return <section className="panel"><h1 className="b-h1">สรุปหลังคาบ</h1><p className="muted">ยังไม่มีคาบเรียน เริ่มคาบจากหน้า Dashboard ก่อน</p></section>
-  const title = `${session.title || 'Station Rotation'} · ${new Date(session.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}`
+  const title = sessionTitle(session)
   const running = session.status !== 'ended'
   async function copy() {
     try { await navigator.clipboard.writeText(summaryText(sum, title)); toast('คัดลอกสรุปแล้ว วางใน LINE หรือบันทึกหลังสอนได้เลย') }
@@ -1049,6 +1104,8 @@ function SummaryView({ d, toast }) {
   const pct = sum.total ? Math.round((sum.complete / sum.total) * 100) : 0
   return (
     <div className="b-sum">
+      {picker}
+      {viewing && <p className="b-sum-past no-print">กำลังดูคาบก่อนหน้า · ใช้รายชื่อนักเรียนปัจจุบัน (คนที่ลบออกไปแล้วจะไม่แสดง) <button type="button" className="btn small" onClick={() => setPick(null)}>กลับไปคาบล่าสุด</button></p>}
       <section className="b-sum-hero">
         <div>
           <span className="lbl">{title}{running ? ' · คาบยังไม่จบ ตัวเลขยังเปลี่ยนได้' : ''}</span>
