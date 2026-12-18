@@ -1255,6 +1255,23 @@
 .bs-over span { font-size: 15px; color: var(--ink-2); line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .bs-over { animation: none; } }
 
-/* หน้าจบภารกิจ */
-.bee-st .finish .fin-h { font-size: 28px; margin: 4px 0 6px; }
-.bee-st .finish .fin-sub { margin: 0 auto 16px; max-width: 30ch; color: var(--ink-2); }
+/* หน้าจบกิจกรรม: แทนทั้งหน้าสถานี สีน้ำผึ้งล้วน ไม่มีสีสถานี ไม่มีนาฬิกา */
+.fin-top { background: var(--honey-soft); border-radius: 0 0 32px 32px; }
+.fin-top-in { max-width: 560px; margin: 0 auto; padding: 14px 16px 18px; display: flex; align-items: center; gap: 10px; }
+.fin-top-in > b { font-family: var(--font-display); font-weight: 500; font-size: 18px; }
+.fin-top-in .bs-round { margin-left: auto; }
+.bee-fin main { padding-top: 18px; }
+.bee-fin .fin-hero { position: relative; overflow: hidden; }
+.fin-bee { display: flex; justify-content: center; margin: 4px 0 8px; }
+.bee-fin .fin-hero h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.25; font-weight: 500; }
+.fin-who { margin: 0 0 4px; font-weight: 600; }
+.fin-sub { margin: 0 auto; max-width: 34ch; color: var(--ink-2); text-wrap: balance; }
+.recap-rows .fin-ok { margin-left: auto; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #fff; display: grid; place-items: center; }
+.bee-fin .recap .hive-card { margin: 6px 0 0; }
+.fin-note { margin: 0 12px 16px; text-align: center; font-size: 15px; color: var(--ink-2); }
+.fin-sol summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-family: var(--font-display); font-size: 19px; font-weight: 500; }
+.fin-sol summary::-webkit-details-marker { display: none; }
+.fin-sol summary::before { content: '▸'; color: var(--honey-2); transition: transform .2s var(--ease); }
+.fin-sol[open] summary::before { transform: rotate(90deg); }
+.fin-foot { display: flex; justify-content: center; gap: 28px; margin: 4px 0 36px; }
+.fin-foot a, .fin-foot .link { min-height: 44px; display: inline-flex; align-items: center; font-size: 15px; }

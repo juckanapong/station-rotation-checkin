@@ -130,6 +130,11 @@ export default function StationPage() {
 
   if (!theme) return <div className="bee"><div className="wrap narrow"><p>ไม่พบสถานีนี้</p><Link to="/">กลับหน้าแรก</Link></div></div>
 
+  // จบคาบ (หรือหมดเวลารอบ 3 แล้วผ่านครบ) → หน้าจบกิจกรรมแทนทั้งหน้า ไม่ว่าจะเปิดจากสถานีไหน
+  if (ctx && student && session && (session.status === 'ended' || (over && doneAll))) {
+    return <FinishPage ctx={ctx} student={student} onNotMe={() => setStudentId(null)} />
+  }
+
   const bee = BEE[stationId]
   return (
     <div className="bee bee-st" style={{ '--c': bee.color, '--soft': bee.soft, '--line-c': bee.line }}>
@@ -150,13 +155,12 @@ export default function StationPage() {
           </div>
           <h1>{station?.name || '…'}</h1>
           {station?.subtitle && <p>{station.subtitle}</p>}
-          {/* ผ่านครบแล้ว: หน้าจบภารกิจบอกเรื่องหมดเวลาเอง หัวหน้าไม่ต้องบอกซ้ำ */}
-          {over ? (!(student && doneAll) && (
+          {over ? (
             <div className="bs-over" role="status">
               <Bee mood="wait" size={44} quiet />
               <span><b>หมดเวลาแล้ว</b>{student ? 'รอครูสรุปท้ายคาบนะ' : 'จบรอบสุดท้ายแล้ว'}</span>
             </div>
-          )) : session?.status === 'running' && (
+          ) : session?.status === 'running' && (
             <div className={'bs-timer' + (soon ? ' is-soon' : '')}>
               <b className={'mono' + (timeUp ? ' over' : soon ? ' soon' : '') + (final ? ' final' : '')}><Digits text={remaining === null ? '--:--' : fmtClock(remaining)} /></b>
               {soon && <span className="bs-hurry"><Bee mood="wow" size={52} quiet /></span>}
@@ -329,18 +333,6 @@ function StudentFlow({ ctx, station, stationId, student, reload, over, scanned, 
   const passedAll = useMemo(() => ctx.my_checkins.filter((c) => c.status === 'passed').map((c) => c.station_id), [ctx])
 
   const header = null // ชื่อนักเรียนและปุ่ม "ไม่ใช่ฉัน" อยู่ในส่วนหัวของหน้า (StationPage)
-
-  // หน้าจบภารกิจ: ครูกดจบคาบ หรือหมดเวลารอบ 3 แล้วผ่านครบ 3 สถานี (หน้าเดียวกันทั้งสองแบบ)
-  if (session?.status === 'ended' || (over && passedAll.length === 3)) {
-    return (
-      <div className="step" key="finish">
-        {header}
-        <Finish session={session} student={student} passedAll={passedAll} group={ctx.group} />
-        <Recap ctx={ctx} reveal={firstTime(`src_recap_${session.id}_${student.id}`)} />
-        {stationId === 3 && <Solutions list={ctx.solutions} />}
-      </div>
-    )
-  }
 
   if (!session || session.status !== 'running') {
     return (
@@ -1045,16 +1037,21 @@ function Solutions({ list }) {
     <section className="card sol">
       <h2>เฉลยทีละขั้น</h2>
       <p className="muted">ทบทวนก่อนย้ายสถานี วิธีเดียวกับในนิทาน</p>
-      <ol className="sol-list">
-        {list.map((s) => (
-          <li key={s.id}>
-            <div className="sol-head"><span className="gq-n">{s.label}</span><b className="mono-eq">{s.answer}</b></div>
-            {s.figure && <BarFigure fig={s.figure} small />}
-            {s.text && <p>{s.text}</p>}
-          </li>
-        ))}
-      </ol>
+      <SolList list={list} />
     </section>
+  )
+}
+function SolList({ list }) {
+  return (
+    <ol className="sol-list">
+      {list.map((s) => (
+        <li key={s.id}>
+          <div className="sol-head"><span className="gq-n">{s.label}</span><b className="mono-eq">{s.answer}</b></div>
+          {s.figure && <BarFigure fig={s.figure} small />}
+          {s.text && <p>{s.text}</p>}
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -1171,28 +1168,6 @@ function Done({ stationId, mine, student, session, passedAll, group, over }) {
   )
 }
 
-// หน้าจบภารกิจ · ฉลองครั้งเดียว ถ้าเพิ่งฉลองครบ 3 สถานีไปในหน้านี้แล้ว ไม่โปรยซ้ำ
-function Finish({ session, student, passedAll, group }) {
-  const all = passedAll.length === 3
-  const ended = session.status === 'ended'
-  const celeAllKey = `src_cele_all_${session.id}_${student.id}`
-  const justCeled = celeSeen.get(celeAllKey) === true
-  const party = firstTime(all ? `src_fin_${session.id}_${student.id}` : null) && !justCeled
-  useEffect(() => { if (party) buzz([40, 60, 40, 60, 120]) }, [party])
-  return (
-    <section className={'card center done finish' + (party ? ' cele-all' : '')}>
-      {party && <Confetti />}
-      <div className="check"><Bee mood={all ? 'happy' : 'wait'} size={112} className={party ? 'cele-twirl' : 'bee-pop'} outfit={all ? 'cap' : undefined} /></div>
-      <h2 className="fin-h">{all ? 'ครบ 3 สถานีแล้ว!' : 'จบกิจกรรมแล้ว'}</h2>
-      <p className="fin-sub">
-        {all ? (ended ? 'ครูจบคาบแล้ว เก่งมาก ดูสรุปของตัวเองได้ด้านล่าง' : 'หมดเวลาแล้ว รอครูสรุปท้ายคาบนะ ระหว่างรอดูสรุปของตัวเองด้านล่างได้')
-          : <>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี สถานีที่ยังไม่ผ่าน ให้แจ้งครู</>}
-      </p>
-      {group?.length ? <GroupHive members={group} student={student} /> : <ProgressDots passedAll={passedAll} />}
-    </section>
-  )
-}
-
 // สมุดผึ้งของฉัน: สิ่งที่ทำในแต่ละสถานี และเรื่องที่ยังไม่มั่นใจพร้อมที่ฝึกต่อ
 function Recap({ ctx, reveal = false }) {
   const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions }), [ctx])
@@ -1210,20 +1185,102 @@ function Recap({ ctx, reveal = false }) {
       {r.next.length > 0 ? (
         <>
           <h3>ฝึกต่อที่บ้าน</h3>
-          <ul className="recap-next">
-            {r.next.map((n, i) => (
-              <li key={n.topic} style={{ '--c': BEE[n.st].color, '--i': i + 3 }}>
-                <b>{n.topic}</b>
-                <span>{n.todo}</span>
-              </li>
-            ))}
-          </ul>
-          {r.next.some((n) => /Bee Math/.test(n.todo)) && (
-            <a className="btn block" href={GAME_URL} target="_blank" rel="noopener noreferrer">เปิดเกม Bee Math</a>
-          )}
+          <NextList next={r.next} />
         </>
       ) : r.passed === 3 ? <p className="muted">ไม่มีเรื่องที่บอกว่ายังไม่มั่นใจ ลองเล่นผึ้งเร่งรีบในเกมเพื่อทำให้เร็วขึ้นอีก</p> : null}
     </section>
+  )
+}
+
+function NextList({ next }) {
+  return (
+    <>
+      <ul className="recap-next">
+        {next.map((n, i) => (
+          <li key={n.topic} style={{ '--c': BEE[n.st].color, '--i': i + 3 }}>
+            <b>{n.topic}</b>
+            <span>{n.todo}</span>
+          </li>
+        ))}
+      </ul>
+      {next.some((n) => /Bee Math/.test(n.todo)) && (
+        <a className="btn block" href={GAME_URL} target="_blank" rel="noopener noreferrer">เปิดเกม Bee Math</a>
+      )}
+    </>
+  )
+}
+
+// หน้าจบกิจกรรม: แทนทั้งหน้าสถานี (ไม่มีสีสถานี ไม่มีนาฬิกา) · ฉลองครั้งเดียว
+// ถ้าเพิ่งฉลองครบ 3 สถานีไปในหน้านี้แล้ว ไม่โปรยซ้ำ
+function FinishPage({ ctx, student, onNotMe }) {
+  const session = ctx.session
+  const ended = session.status === 'ended'
+  const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions }), [ctx])
+  const n = r.passed
+  const all = n === 3
+  // เรียงตามรอบที่กลุ่มนี้ไปจริง
+  const rows = [1, 2, 3].map((k) => r.rows.find((x) => x.st === expectedStation(student.group_no, k)))
+  const justCeled = celeSeen.get(`src_cele_all_${session.id}_${student.id}`) === true
+  const party = firstTime(all ? `src_fin_${session.id}_${student.id}` : null) && !justCeled
+  const reveal = firstTime(`src_recap_${session.id}_${student.id}`)
+  useEffect(() => { if (party) buzz([40, 60, 40, 60, 120]) }, [party])
+  useEffect(() => { window.scrollTo(0, 0) }, [])
+  const title = all ? 'ครบ 3 สถานีแล้ว!' : n ? `ผ่าน ${n} จาก 3 สถานี` : 'จบคาบแล้ว'
+  const sub = all ? (ended ? 'ครูจบคาบแล้ว เก่งมาก' : 'หมดเวลาแล้ว รอครูสรุปท้ายคาบนะ')
+    : n ? 'จบคาบแล้ว สถานีที่ยังไม่ผ่าน ให้แจ้งครูนะ'
+      : 'ถ้าส่งงานไปแล้วแต่ไม่ขึ้น ให้แจ้งครูนะ'
+  return (
+    <div className="bee bee-st bee-fin">
+      <header className="fin-top">
+        <div className="fin-top-in">
+          <Link to="/" className="bs-home" aria-label="Bee Math กลับหน้าแรก"><BeeLogo size={26} /></Link>
+          <b>Bee Math</b>
+          {ctx.classroom && <span className="bs-round">{ctx.classroom.name}</span>}
+        </div>
+      </header>
+      <main className="wrap narrow step">
+        <section className={'card center fin-hero' + (party ? ' cele-all' : '')}>
+          {party && <Confetti />}
+          <div className="fin-bee"><Bee mood={n ? 'happy' : 'wait'} size={120} className={party ? 'cele-twirl' : 'bee-pop'} outfit={all ? 'cap' : undefined} /></div>
+          <h1>{title}</h1>
+          <p className="fin-who">{student.number}. {student.name} · กลุ่ม {student.group_no}</p>
+          <p className="fin-sub">{sub}</p>
+        </section>
+
+        <section className={'card recap' + (reveal ? ' reveal' : '')}>
+          <h2>เส้นทางของฉันวันนี้</h2>
+          <ul className="recap-rows">
+            {rows.map((x, i) => (
+              <li key={x.st} className={x.passed ? 'on' : ''} style={{ '--c': BEE[x.st].color, '--soft': BEE[x.st].soft, '--i': i }}>
+                <StationHex color={BEE[x.st].color} size={30} id={x.st} />
+                <span><small>รอบ {i + 1} · S{x.st} {BEE[x.st].short}</small><b>{x.line}</b></span>
+                {x.passed && <i className="fin-ok" aria-label="ผ่าน"><Check size={16} /></i>}
+              </li>
+            ))}
+          </ul>
+          {ctx.group?.length ? <GroupHive members={ctx.group} student={student} /> : null}
+        </section>
+
+        {r.next.length > 0 ? (
+          <section className="card recap">
+            <h2>ฝึกต่อที่บ้าน</h2>
+            <NextList next={r.next} />
+          </section>
+        ) : all ? <p className="fin-note">ไม่มีเรื่องที่บอกว่ายังไม่มั่นใจ ลองเล่นผึ้งเร่งรีบในเกม Bee Math เพื่อทำให้เร็วขึ้นอีก</p> : null}
+
+        {ctx.solutions?.length ? (
+          <details className="card fin-sol">
+            <summary>ดูเฉลย Exit Ticket ของฉัน</summary>
+            <SolList list={ctx.solutions} />
+          </details>
+        ) : null}
+
+        <p className="fin-foot">
+          <button type="button" className="link" onClick={onNotMe}>ไม่ใช่ฉัน</button>
+          <Link to="/">กลับหน้าแรก</Link>
+        </p>
+      </main>
+    </div>
   )
 }
 
