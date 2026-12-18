@@ -913,11 +913,23 @@ function BarExitTicket({ qs, station, mine, student, local, onDone }) {
         <p className="muted exit-sub">ตอบถูก {need} จาก {qs.length} ข้อขึ้นไปจึงผ่าน ยังไม่ผ่านแก้แล้วส่งใหม่ได้</p>
 
         {last && (
-          <div className="exit-retry" role="status">
+          // ส่งเมื่อกี้ (ไม่ใช่รีเฟรช) → เฉลยทีละข้อ: ถูกเด้งสีน้ำผึ้ง ผิดเป็นสีแดงแล้วสั่น จากนั้นคำแนะนำค่อยขึ้น
+          <div className={'exit-retry' + (result ? ' play' : '')} role="status" key={last.attempts} style={{ '--n': qs.length }}>
             <Bee mood="confused" size={64} className="exit-bee" />
             <b>ได้ {last.score}/{last.max_score} ยังไม่ผ่าน{last.attempts > 1 ? ` (ส่งครั้งที่ ${last.attempts})` : ''}</b>
-            <span>แก้ข้อที่มีป้ายสีแดง แล้วส่งใหม่ได้เลย</span>
-            <ul>
+            <ol className="et-marks" aria-hidden="true">
+              {qs.map((q, i) => {
+                const bad = wrongSet.has(q.label)
+                return (
+                  <li key={q.id} className={bad ? 'bad' : 'good'} style={{ '--i': i }}>
+                    <span>{bad ? <svg width="14" height="14" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg> : <Check size={16} />}</span>
+                    <small>ข้อ {q.label}</small>
+                  </li>
+                )
+              })}
+            </ol>
+            <span className="et-after">แก้ข้อที่มีป้ายสีแดง แล้วส่งใหม่ได้เลย</span>
+            <ul className="et-after">
               {last.wrong.map((w) => <li key={w.label}><b>ข้อ {w.label}</b> {w.hint ? `ลองดู ${w.hint}` : ''}</li>)}
             </ul>
           </div>

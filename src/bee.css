@@ -618,7 +618,19 @@
 .num-row .eq-msg { margin: 0; flex-basis: 100%; font-size: 15px; }
 .exit-retry { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; row-gap: 4px; align-items: start; margin: 14px 0 6px; padding: 14px 18px 16px 12px; border-radius: 20px; background: var(--honey-soft); font-size: 16px; line-height: 1.5; }
 .exit-retry > * { grid-column: 2; }
-.exit-retry > .exit-bee { grid-column: 1; grid-row: 1 / span 3; }
+.exit-retry > .exit-bee { grid-column: 1; grid-row: 1 / span 4; }
+/* เฉลย Exit Ticket ทีละข้อ */
+.et-marks { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 6px 0 4px; padding: 0; }
+.et-marks li { display: grid; justify-items: center; gap: 2px; font-size: 13px; }
+.et-marks li span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; }
+.et-marks li.good span { background: var(--honey); color: var(--ink); }
+.et-marks li.bad span { background: var(--red); color: var(--on-color); }
+.exit-retry.play .et-marks li span { animation: mark-in .42s cubic-bezier(.34, 1.56, .64, 1) both; animation-delay: calc(var(--i) * 240ms + 200ms); }
+.exit-retry.play .et-marks li.bad span { animation: mark-in .42s cubic-bezier(.34, 1.56, .64, 1) both, mark-shake .36s ease-in-out both; animation-delay: calc(var(--i) * 240ms + 200ms), calc(var(--i) * 240ms + 620ms); }
+.exit-retry.play .et-after { animation: msg-in .4s var(--ease) both; animation-delay: calc(var(--n) * 240ms + 500ms); }
+@keyframes mark-in { from { opacity: 0; transform: scale(.4) rotate(-12deg); } }
+@keyframes mark-shake { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
+@media (prefers-reduced-motion: reduce) { .exit-retry.play .et-marks li span, .exit-retry.play .et-after { animation: none; } }
 .exit-retry ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .gq.redo { position: relative; }
 .redo-tag { display: inline-block; margin: -4px 0 8px 38px; padding: 2px 10px; border-radius: 12px; background: var(--red); color: var(--on-color); font-size: 14px; font-weight: 600; }
