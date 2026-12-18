@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { api, errMsg, advanceIfDue, isNetErr } from '../api'
 import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE, BAL_UNSURE } from '../config'
@@ -87,6 +87,22 @@ export default function StationPage() {
   const remaining = endsAt ? endsAt - (now + offset) : null
   const timeUp = remaining !== null && remaining <= 0
 
+  // เปลี่ยนรอบระหว่างเปิดหน้าอยู่ → การ์ดบอกว่าไปสถานีไหน (ไม่ขึ้นตอนเปิดหน้าครั้งแรก)
+  const lastRound = useRef(null)
+  const [roundCard, setRoundCard] = useState(null)
+  useEffect(() => {
+    if (!session) return
+    const k = session.status === 'running' ? { id: session.id, r: session.current_round } : null
+    const prev = lastRound.current
+    lastRound.current = k
+    if (!k || !prev || prev.id !== k.id || k.r <= prev.r || !student) return
+    const to = expectedStation(student.group_no, k.r)
+    const here = ctx.my_checkins.find((c) => c.station_id === stationId)
+    setRoundCard({ round: k.r, to, from: stationId, unfinished: to !== stationId && !!here && here.status !== 'passed' })
+    buzz([80, 60, 80])
+  }, [session, student, ctx, stationId])
+  const closeRoundCard = useCallback(() => setRoundCard(null), [])
+
   // กดปุ่มไปสถานีถัดไป → เลื่อนกลับขึ้นบนสุด
   useEffect(() => { window.scrollTo(0, 0) }, [stationId])
 
@@ -157,8 +173,63 @@ export default function StationPage() {
           />
         )}
       </main>
+      {roundCard && <RoundCard card={roundCard} onClose={closeRoundCard} />}
     </div>
   )
+}
+
+// การ์ดเต็มจอตอนเปลี่ยนรอบ: สีของสถานีถัดไปไหลเข้ามา ลูกศรพาจากสถานีเดิมไปสถานีใหม่
+function RoundCard({ card, onClose }) {
+  const { round, to, from, unfinished } = card
+  const first = useRef(null)
+  useEffect(() => {
+    first.current?.focus({ focusVisible: false })
+    const k = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  const stay = to === from
+  return (
+    <div className="rc" role="dialog" aria-modal="true" aria-labelledby="rc-title" style={{ '--to': BEE[to].color, '--to-soft': BEE[to].soft, '--from': BEE[from].color }}>
+      <div className="rc-card">
+        <p className="rc-round">รอบที่ {round} จาก 3 เริ่มแล้ว!</p>
+        <h2 id="rc-title">{stay ? `อยู่ที่ Station ${to} แล้ว` : `ไปที่ Station ${to}`}</h2>
+        <div className={'rc-path' + (stay ? ' stay' : '')} aria-hidden="true">
+          {!stay && <><span className="rc-from"><StationHex color={BEE[from].color} size={48} id={from} /></span><span className="rc-arrow"><i /><i /><i /></span></>}
+          <span className="rc-to"><StationHex color={BEE[to].color} size={stay ? 96 : 84} id={to} /></span>
+        </div>
+        <p className="rc-name">{BEE[to].short}</p>
+        {unfinished && <p className="rc-note">ส่งหลักฐาน Station {from} ให้เสร็จก่อน แล้วค่อยย้าย</p>}
+        <div className="rc-actions">
+          {stay ? (
+            <button ref={first} type="button" className="bs-go block" onClick={onClose}>กรอกรหัสรอบใหม่</button>
+          ) : unfinished ? (
+            <>
+              <button ref={first} type="button" className="btn primary block" onClick={onClose}>ส่งงาน Station {from} ต่อ</button>
+              <Link to={`/station/${to}`} className="btn ghost block" onClick={onClose}>ส่งแล้ว ไป Station {to}</Link>
+            </>
+          ) : (
+            <>
+              <Link ref={first} to={`/station/${to}`} className="bs-go block" onClick={onClose}><StationHex color="#fff" size={22} id={to} />ไป Station {to}</Link>
+              <button type="button" className="btn ghost block" onClick={onClose}>ปิด</button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// เล่นฉลองครั้งเดียวต่อเหตุการณ์ (เปิดหน้าใหม่หรือย้อนกลับมาไม่เล่นซ้ำ)
+const celeSeen = new Map()
+function firstTime(key) {
+  if (!key) return false
+  if (!celeSeen.has(key)) {
+    let first = false
+    try { first = !localStorage.getItem(key); if (first) localStorage.setItem(key, '1') } catch {}
+    celeSeen.set(key, first)
+  }
+  return celeSeen.get(key)
 }
 
 function PickStudent({ students, onPick, stationId, round }) {
@@ -256,7 +327,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
       <>
         {header}
         <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} group={ctx.group} />
-        {passedAll.length === 3 && <Recap ctx={ctx} />}
+        {passedAll.length === 3 && <Recap ctx={ctx} reveal={firstTime(`src_recap_${session.id}_${student.id}`)} />}
         {stationId === 3 && <Solutions list={ctx.solutions} />}
       </>
     )
@@ -946,6 +1017,19 @@ function ExitTicketLegacy({ ctx, student, local, onDone }) {
 }
 
 // แถบ "ถึงเวลาย้ายแล้ว" พร้อมปุ่มไปสถานีถัดไป (ไม่ต้องสแกน QR ใหม่ ยังต้องกรอกรหัสที่สถานีเหมือนเดิม)
+// หกเหลี่ยมสีน้ำผึ้งและสีสถานีโปรยลงมาครั้งเดียว (ครบ 3 สถานี)
+const CONFETTI = Array.from({ length: 18 }, (_, i) => ({
+  l: (i * 37) % 100, d: ((i * 7) % 10) / 12, r: (i * 53) % 360, s: 0.7 + ((i * 3) % 5) / 8,
+  c: ['var(--honey)', BEE[1].color, BEE[2].color, BEE[3].color, 'var(--honey-2)'][i % 5],
+}))
+function Confetti() {
+  return (
+    <div className="confetti" aria-hidden="true">
+      {CONFETTI.map((p, i) => <i key={i} style={{ '--l': `${p.l}%`, '--d': `${p.d}s`, '--r': `${p.r}deg`, '--s': p.s, '--c': p.c }} />)}
+    </div>
+  )
+}
+
 function MoveBar({ to, title, note }) {
   return (
     <div className="bs-move" role="status" style={{ '--to': BEE[to].color }}>
@@ -976,19 +1060,23 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
   const moveNow = nowAt !== stationId && !passedAll.includes(nowAt) ? nowAt : null
   const next = !moveNow && r < 3 ? expectedStation(g, r + 1) : null
   const allDone = passedAll.length === 3
+  const cele = firstTime(`src_cele_${mine.id}`)
+  const celeAll = firstTime(allDone && cele ? `src_cele_all_${session.id}_${student.id}` : null)
+  useEffect(() => { if (cele) buzz(celeAll ? [40, 60, 40, 60, 120] : [30, 50, 60]) }, [cele, celeAll])
   return (
     <>
       {moveNow && <MoveBar to={moveNow} title="ถึงเวลาย้ายแล้ว!" note={`รอบที่ ${r} กลุ่ม ${g} ไปที่ Station ${moveNow}`} />}
-      <section className="card center done">
-        <div className="check"><Bee mood="happy" size={112} className="bee-pop" outfit={allDone ? 'cap' : undefined} /></div>
+      <section className={'card center done' + (celeAll ? ' cele-all' : '')}>
+        {celeAll && <Confetti />}
+        <div className="check"><Bee mood="happy" size={112} className={celeAll ? 'cele-twirl' : 'bee-pop'} outfit={allDone ? 'cap' : undefined} /></div>
         <h2>ผ่าน Station {stationId} แล้ว</h2>
         {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
         {group?.length ? (
-          <GroupHive members={group} student={student} freshKey={`${student.id}-${stationId}`}
+          <GroupHive members={group} student={student} freshKey={`${student.id}-${stationId}`} celebrate={cele}
             stuck={nowAt === stationId ? group.filter((m) => m.id !== student.id && !m.passed.includes(stationId)) : []} stationId={stationId} />
         ) : <ProgressDots passedAll={passedAll} />}
         {allDone ? (
-          <p>ครบทุกสถานีแล้ว เยี่ยมมาก!</p>
+          <p className={celeAll ? 'cele-all-msg' : undefined}>ครบทุกสถานีแล้ว เยี่ยมมาก!</p>
         ) : moveNow ? null : next && !passedAll.includes(next) ? (
           <>
             <p>รอบถัดไปไปที่ <b>Station {next}</b> เมื่อหมดเวลารอบนี้</p>
@@ -1004,14 +1092,14 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
 }
 
 // สมุดผึ้งของฉัน: สิ่งที่ทำในแต่ละสถานี และเรื่องที่ยังไม่มั่นใจพร้อมที่ฝึกต่อ
-function Recap({ ctx }) {
+function Recap({ ctx, reveal = false }) {
   const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions }), [ctx])
   return (
-    <section className="card recap">
+    <section className={'card recap' + (reveal ? ' reveal' : '')}>
       <h2>สมุดผึ้งของฉัน</h2>
       <ul className="recap-rows">
-        {r.rows.map((x) => (
-          <li key={x.st} className={x.passed ? 'on' : ''} style={{ '--c': BEE[x.st].color, '--soft': BEE[x.st].soft }}>
+        {r.rows.map((x, i) => (
+          <li key={x.st} className={x.passed ? 'on' : ''} style={{ '--c': BEE[x.st].color, '--soft': BEE[x.st].soft, '--i': i }}>
             <StationHex color={BEE[x.st].color} size={30} id={x.st} />
             <span><small>S{x.st} · {BEE[x.st].short}</small><b>{x.line}</b></span>
           </li>
@@ -1021,8 +1109,8 @@ function Recap({ ctx }) {
         <>
           <h3>ฝึกต่อที่บ้าน</h3>
           <ul className="recap-next">
-            {r.next.map((n) => (
-              <li key={n.topic} style={{ '--c': BEE[n.st].color }}>
+            {r.next.map((n, i) => (
+              <li key={n.topic} style={{ '--c': BEE[n.st].color, '--i': i + 3 }}>
                 <b>{n.topic}</b>
                 <span>{n.todo}</span>
               </li>
@@ -1048,14 +1136,31 @@ function ProgressDots({ passedAll }) {
 }
 
 // รวงของกลุ่ม: 1 ช่อง = เพื่อน 1 คนผ่าน 1 สถานี · บอกชื่อเพื่อนที่ยังติดอยู่ที่สถานีนี้ ให้ช่วยกัน
-function GroupHive({ members, student, freshKey, stuck = [], stationId }) {
+function GroupHive({ members, student, freshKey, stuck = [], stationId, celebrate = false }) {
   const { got, total } = hiveCount(members)
   const fresh = useMemo(() => new Set(freshKey ? [freshKey] : []), [freshKey])
+  // ตำแหน่งช่องของฉันในรวง (ให้น้องผึ้งบินมาหยดน้ำผึ้งตรงนั้น)
+  const card = useRef(null)
+  const [pt, setPt] = useState(null)
+  useLayoutEffect(() => {
+    if (!celebrate) return
+    const el = card.current, cell = el?.querySelector('.hive-cell.fresh')
+    if (!cell) return
+    const a = el.getBoundingClientRect(), b = cell.getBoundingClientRect()
+    setPt({ x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: a.width })
+  }, [celebrate])
   const names = stuck.slice(0, 3).map((m) => m.name).join(', ') + (stuck.length > 3 ? ` และอีก ${stuck.length - 3} คน` : '')
   return (
-    <div className="hive-card">
+    <div className={'hive-card' + (celebrate ? ' cele-on' : '')} ref={card} style={stationId ? { '--st': BEE[stationId].color } : undefined}>
       <div className="hive-head"><b>รวงของกลุ่ม {student.group_no}</b><span>{got}/{total} ช่อง</span></div>
       <Hive members={members} group={student.group_no} meId={student.id} fresh={fresh} />
+      {pt && (
+        <div className="cele" aria-hidden="true" style={{ '--x': `${pt.x}px`, '--y': `${pt.y}px`, '--fx': `${Math.round(pt.w - 36 - pt.x)}px` }}>
+          <span className="cele-bee"><Bee mood="happy" size={46} quiet /></span>
+          <i className="cele-drop" />
+          <span className="cele-burst">{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <i key={i} style={{ '--a': `${i * 45 + 22}deg` }} />)}</span>
+        </div>
+      )}
       {got === total ? <p className="hive-help"><b>รวงเต็มแล้ว!</b> ทั้งกลุ่มผ่านครบทุกสถานี</p>
         : stuck.length ? <p className="hive-help">ยังไม่ผ่าน S{stationId}: {names} · ช่วยเพื่อนได้ รวงจะเต็มเร็วขึ้น</p>
         : <p className="hive-help">1 ช่อง = เพื่อน 1 คนผ่าน 1 สถานี</p>}
