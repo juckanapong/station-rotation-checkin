@@ -4,7 +4,7 @@ import { supabase, advanceIfDue } from '../supabase'
 import { BEE, expectedStation, fmtClock } from '../config'
 import { useNow } from '../hooks'
 import { beeLine } from '../commentary'
-import { BeeLogo, Bee, StationHex, RoundMarks, Digits, CodeQr, Hive, hiveCount } from '../bee.jsx'
+import { BeeLogo, Bee, StationHex, RoundMarks, Digits, CodeQr, Hive, hiveCount, CountUp } from '../bee.jsx'
 
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 
@@ -136,6 +136,23 @@ export default function ScreenPage() {
     return () => clearTimeout(t)
   }, [stage])
 
+  // นาทีสุดท้าย: พื้นจออุ่นขึ้นช้า ๆ (ตัวเลขไม่เต้น กันรบกวนทั้งห้อง) · เวลาหมดขณะเปิดจออยู่ → "หมดเวลา!" ตกลงมาครั้งเดียว
+  const soon = running && remaining !== null && remaining > 0 && remaining < 60000
+  const prevUp = useRef(null)
+  const [tu, setTu] = useState(null)
+  useEffect(() => {
+    if (!d) return
+    const k = running ? `${s.id}:${round}` : null
+    const p = prevUp.current
+    prevUp.current = { k, up: timeUp }
+    if (p && k && p.k === k && !p.up && timeUp) setTu({ last: round === 3, id: Date.now() })
+  }, [d, running, s, round, timeUp])
+  useEffect(() => {
+    if (!tu) return
+    const t = setTimeout(() => setTu(null), tu.last ? 2600 : 1800)
+    return () => clearTimeout(t)
+  }, [tu])
+
   // หมดเวลารอบ 1–2 → เปลี่ยนรอบอัตโนมัติ แล้วโหลดรหัสใหม่
   useEffect(() => {
     if (timeUp && round < 3) advanceIfDue(s, now).then((ok) => ok && load())
@@ -160,23 +177,13 @@ export default function ScreenPage() {
     const ended = s?.status === 'ended' && d.checkins.length > 0
     return (
       <div className="screen">
-        <div className="sc-wait">
-          <Bee mood={ended ? 'happy' : 'wait'} size={ended ? 96 : 150} className="sc-wait-bee" outfit={ended ? 'cap' : undefined} />
-          <h1 className="kanit">{ended ? 'จบคาบแล้ว รวงของแต่ละกลุ่ม' : title}</h1>
-          {ended ? (
-            <div className="sc-end-hives">
-              {[1, 2, 3].filter((g) => hives[g].length).map((g) => {
-                const { got, total } = hiveCount(hives[g])
-                return (
-                  <div key={g} className="sc-end-hive">
-                    <b className="kanit">กลุ่ม {g} <span className="mono">{got}/{total}</span></b>
-                    <Hive members={hives[g]} group={g} />
-                  </div>
-                )
-              })}
-            </div>
-          ) : sub && <p>{sub}</p>}
-        </div>
+        {ended ? <Finale hives={hives} /> : (
+          <div className="sc-wait">
+            <Bee mood="wait" size={150} className="sc-wait-bee" />
+            <h1 className="kanit">{title}</h1>
+            {sub && <p>{sub}</p>}
+          </div>
+        )}
         <button className="sc-full" onClick={fullscreen}>เต็มจอ</button>
       </div>
     )
@@ -192,7 +199,7 @@ export default function ScreenPage() {
   const showNext = round < 3
 
   return (
-    <div className={'screen' + (rot ? ' rotating' : '') + (stage ? ' ' + stage : '')}>
+    <div className={'screen' + (rot || (tu && !tu.last) ? ' rotating' : '') + (stage ? ' ' + stage : '') + (soon ? ' soon' : '')}>
       <div className="sc-top">
         <div className="sc-round kanit">
           <BeeLogo size={44} />
@@ -260,7 +267,13 @@ export default function ScreenPage() {
         {last && !freshPass && <span className="sc-feed-prev">ล่าสุด: {last.who.name} ผ่าน S{last.station_id} · {agoText(now - new Date(last.completed_at).getTime())}</span>}
       </div>
 
-      {rot && <RotateMap key={rot.id} rot={rot} onDone={endRot} />}
+      {tu && (
+        <div className="sc-tu" key={tu.id} role="status">
+          <b className="kanit">หมดเวลา!</b>
+          <span>{tu.last ? 'ส่งงานให้เสร็จ แล้วรอครูสรุปคาบ' : 'เตรียมย้ายไปสถานีถัดไป'}</span>
+        </div>
+      )}
+      {rot && !tu && <RotateMap key={rot.id} rot={rot} onDone={endRot} />}
       {party && (
         <div className="sc-party" key={party.id} role="status">
           <Bee mood="happy" size={170} className="bee-pop" outfit="cap" quiet />
@@ -323,6 +336,59 @@ function RotateMap({ rot, onDone }) {
         })}
       </div>
       <p className="sc-rot-skip">แตะเพื่อปิด</p>
+    </div>
+  )
+}
+
+// จบคาบ: รวงของแต่ละกลุ่มเลื่อนเข้ามารวมกลางจอ → กลายเป็นรวงใหญ่ของห้อง น้ำผึ้งเติมจากล่างขึ้นบน
+// เท่ากับจำนวนช่องที่ผ่านทั้งห้อง → น้องผึ้งใส่หมวกบินมาเกาะบนรวง (จบที่การกระทำ ไม่ใช่การ์ดข้อความ)
+function Finale({ hives }) {
+  const groups = [1, 2, 3].filter((g) => hives[g].length)
+  const stats = groups.map((g) => ({ g, ...hiveCount(hives[g]) }))
+  const got = stats.reduce((n, x) => n + x.got, 0)
+  const total = stats.reduce((n, x) => n + x.total, 0)
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [n, setN] = useState(reduced ? got : 0)
+  useEffect(() => {
+    if (reduced) { setN(got); return }
+    const t = setTimeout(() => setN(got), 2400)
+    return () => clearTimeout(t)
+  }, [got, reduced])
+  const per = Math.min(11, Math.max(5, Math.ceil(Math.sqrt(total * 1.8))))
+  const rows = Math.ceil(total / per)
+  const step = got ? Math.min(45, 1300 / got) : 0 // เติมทั้งหมดภายใน ~1.3 วินาที
+  const beeAt = 2400 + got * step + 250
+  // ช่องที่ i (นับจากล่างซ้าย): แถว = ล่างขึ้นบน · i < got = มีน้ำผึ้ง
+  const lines = Array.from({ length: rows }, (_, rr) => {
+    const row = rows - 1 - rr
+    return Array.from({ length: Math.min(per, total - row * per) }, (_, c) => row * per + c)
+  })
+  return (
+    <div className="sc-fin" style={{ '--bee-at': `${beeAt}ms` }}>
+      <h1 className="kanit">จบคาบแล้ว! ทั้งห้องเติมรวงได้ <span className="mono"><CountUp value={n} /></span> จาก {total} ช่อง</h1>
+      <div className="sc-fin-stage">
+        <div className="sc-fin-groups" aria-hidden="true">
+          {groups.map((g, i) => (
+            <div key={g} className="sc-end-hive" style={{ '--d': (groups.length - 1) / 2 - i }}>
+              <b className="kanit">กลุ่ม {g}</b>
+              <Hive members={hives[g]} group={g} />
+            </div>
+          ))}
+        </div>
+        <div className="sc-fin-hive" role="img" aria-label={`รวงของทั้งห้อง เติมแล้ว ${got} จาก ${total} ช่อง`} style={{ '--per': per }}>
+          <span className="sc-fin-bee"><Bee mood="happy" outfit="cap" size={150} quiet /></span>
+          {lines.map((line, rr) => (
+            <div key={rr} className={'sc-fin-row' + ((rows - 1 - rr) % 2 ? ' off' : '')}>
+              {line.map((i) => (
+                <i key={i} className={i < got ? 'on' : ''} style={{ '--b': `${1300 + (rows - 1 - rr) * 70 + (i % per) * 14}ms`, '--f': `${2400 + i * step}ms` }} />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="sc-fin-stats">
+        {stats.map((x) => <span key={x.g} className="kanit">กลุ่ม {x.g} <b className="mono">{x.got}/{x.total}</b></span>)}
+      </div>
     </div>
   )
 }
