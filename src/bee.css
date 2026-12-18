@@ -949,3 +949,26 @@
   .rc::before { clip-path: none; }
   .rc-arrow i { opacity: .7; }
 }
+
+/* ===== ชุดที่ 2: แตะแล้วรู้สึกว่ากดจริง + เปลี่ยนขั้นแบบนุ่มนวล (หน้านักเรียน) ===== */
+.bee-st { --spring: cubic-bezier(.34, 1.56, .64, 1); }
+/* เปลี่ยนขั้น (เลือกชื่อ → เช็คอิน → ส่งงาน → ผ่าน): ส่วนใหม่ค่อย ๆ ลอยขึ้นมาแทน */
+.bee-st .step { animation: step-in .38s var(--ease) both; }
+@keyframes step-in { from { opacity: 0; transform: translateY(16px); } }
+/* ตัวเลือกคำตอบ: กดแล้วยุบ ปล่อยแล้วเด้งกลับ เลือกแล้วเด้งรับ */
+.bee-st .choice { transition: transform .14s var(--ease), background-color .15s, border-color .15s; }
+.bee-st .choice:active, .bee-st .who .link:active { transform: scale(.97); }
+.bee-st .choice.on, .bee-st .gl-chip.on, .bee-st .pick .seg button.on { animation: sel-pop .34s var(--spring) both; }
+@keyframes sel-pop { 0% { transform: scale(.94); } 100% { transform: none; } }
+/* รายชื่อในกลุ่มไหลขึ้นมาทีละคน */
+.bee-st .pick-names .name-btn { animation: name-in .32s var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * 28ms); }
+@keyframes name-in { from { opacity: 0; transform: translateY(10px); } }
+/* แตะชื่อตัวเอง: ชื่อนั้นกลายเป็นสีน้ำผึ้งและเด้ง ชื่ออื่นจางลง แล้วค่อยไปขั้นต่อไป */
+.bee-st .name-btn.chosen { background: var(--honey); color: var(--ink); animation: name-chosen .3s var(--spring) both; }
+.bee-st .name-btn.chosen .num { background: var(--paper); }
+.bee-st .name-grid.has-chosen .name-btn:not(.chosen) { opacity: .4; transition: opacity .2s; }
+@keyframes name-chosen { 0% { transform: scale(.96); } 60% { transform: scale(1.04); } 100% { transform: scale(1.02); } }
+@media (prefers-reduced-motion: reduce) {
+  .bee-st .step, .bee-st .choice.on, .bee-st .gl-chip.on, .bee-st .pick .seg button.on, .bee-st .pick-names .name-btn, .bee-st .name-btn.chosen { animation: none !important; }
+  .bee-st .choice:active, .bee-st .who .link:active { transform: none; }
+}

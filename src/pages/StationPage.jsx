@@ -151,13 +151,13 @@ export default function StationPage() {
         {!ctx ? (
           <Skeleton className="card" rows={[45, 100, 100]} />
         ) : !student && ctx.students.length === 0 ? (
-          <section className="card pick-wait" role="status">
+          <section className="card pick-wait step" role="status">
             <Bee mood="wait" size={88} />
             <h2>รอครูเปิดคาบก่อนนะ</h2>
             <p className="muted">พอครูกดเริ่มคาบ รายชื่อห้องของเธอจะขึ้นที่นี่เอง ไม่ต้องรีเฟรช</p>
           </section>
         ) : !student ? (
-          <PickStudent students={ctx.students} onPick={setStudentId} stationId={stationId}
+          <PickStudent key="pick" students={ctx.students} onPick={setStudentId} stationId={stationId}
             round={session?.status === 'running' ? session.current_round : 0} />
         ) : (
           <StudentFlow
@@ -232,8 +232,19 @@ function firstTime(key) {
   return celeSeen.get(key)
 }
 
+const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
 function PickStudent({ students, onPick, stationId, round }) {
   const [group, setGroup] = useState(null)
+  const [chosen, setChosen] = useState(null)
+  // แตะชื่อ: ชื่อเด้งเป็นสีน้ำผึ้งก่อนครู่หนึ่ง แล้วค่อยเข้าหน้าถัดไป (ให้เห็นว่าเลือกชื่อไหน)
+  const pickTimer = useRef(0)
+  useEffect(() => () => clearTimeout(pickTimer.current), [])
+  function pick(id) {
+    if (chosen) return
+    setChosen(id); buzz(15)
+    pickTimer.current = setTimeout(() => onPick(id), reduced() ? 0 : 280)
+  }
   const namesRef = useRef(null)
   const list = students.filter((s) => s.group_no === group)
   const count = (g) => students.filter((s) => s.group_no === g).length
@@ -243,11 +254,11 @@ function PickStudent({ students, onPick, stationId, round }) {
   function choose(g) {
     setGroup(g)
     // เลื่อนรายชื่อขึ้นมาให้เห็นบนจอมือถือ
-    requestAnimationFrame(() => namesRef.current?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' }))
+    requestAnimationFrame(() => namesRef.current?.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'nearest' }))
   }
 
   return (
-    <section className="card pick">
+    <section className="card pick step">
       <h2>เลือกชื่อของฉัน</h2>
       <p className="muted">ขั้นที่ 1: เลือกกลุ่ม</p>
       <div className="seg" role="group" aria-label="กลุ่ม">
@@ -261,9 +272,9 @@ function PickStudent({ students, onPick, stationId, round }) {
       {group && (
         <div ref={namesRef} className="pick-names">
           <p className="muted">ขั้นที่ 2: แตะชื่อตัวเอง</p>
-          <div className="name-grid">
-            {list.map((s) => (
-              <button key={s.id} className="name-btn" onClick={() => onPick(s.id)}>
+          <div className={'name-grid' + (chosen ? ' has-chosen' : '')}>
+            {list.map((s, i) => (
+              <button key={s.id} className={'name-btn' + (chosen === s.id ? ' chosen' : '')} style={{ '--i': i }} onClick={() => pick(s.id)} aria-pressed={chosen === s.id}>
                 <span className="num">{s.number}</span>{s.name}
               </button>
             ))}
@@ -297,7 +308,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
     return (
       <>
         {header}
-        <section className="card center done">
+        <section className="card center done step">
           <div className="big-icon"><Bee mood={passedAll.length === 3 ? 'happy' : 'wait'} size={104} outfit={passedAll.length === 3 ? 'cap' : undefined} /></div>
           <h2>จบกิจกรรมแล้ว</h2>
           <p>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี</p>
@@ -313,7 +324,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
     return (
       <>
         {header}
-        <section className="card center">
+        <section className="card center step">
           <div className="big-icon"><Bee mood="wait" size={104} /></div>
           <h2>รอครูเริ่มรอบกิจกรรม</h2>
           <p className="muted">หน้านี้จะอัปเดตเองเมื่อครูกดเริ่มรอบ</p>
@@ -324,12 +335,12 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
 
   if (mine?.status === 'passed') {
     return (
-      <>
+      <div className="step" key="done">
         {header}
         <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} group={ctx.group} />
         {passedAll.length === 3 && <Recap ctx={ctx} reveal={firstTime(`src_recap_${session.id}_${student.id}`)} />}
         {stationId === 3 && <Solutions list={ctx.solutions} />}
-      </>
+      </div>
     )
   }
 
@@ -352,6 +363,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
         <MoveBar to={exp} title={`เปลี่ยนเป็นรอบที่ ${session.current_round} แล้ว`}
           note={`ส่งหลักฐานของสถานีนี้ให้เสร็จก่อน แล้วไป Station ${exp}`} />
       )}
+      <div className="step" key={early ? 'early' : !hasCheckin ? 'checkin' : 'evidence'}>
       {early ? (
         <section className="card center">
           <div className="big-icon"><StationHex color={BEE[stationId].color} size={56} id={stationId} /></div>
@@ -370,6 +382,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
       ) : (
         <Evidence station={station} student={student} local={local} onDone={reload} />
       )}
+      </div>
     </>
   )
 }
