@@ -290,8 +290,9 @@ export default function ScreenPage() {
 }
 
 // แผนที่หมุน: 3 สถานีเรียงเป็นสามเหลี่ยมตามเข็มนาฬิกา (S1 บน → S2 ขวาล่าง → S3 ซ้ายล่าง)
-const SPOT = { 1: [50, 22], 2: [80, 74], 3: [20, 74] }
-const MID = [50, 57]
+// พิกัด = ขอบล่างของหกเหลี่ยม: ป้ายกลุ่มห้อยตรงนั้น ไม่บังไอคอนที่กำลังเล่นลายเซ็น
+const SPOT = { 1: [50, 40], 2: [80, 90], 3: [20, 90] }
+const MID = [50, 73]
 // จุดกลางเส้นทางดันออกจากศูนย์กลาง ให้ป้ายเดินเป็นโค้งรอบวง ไม่ตัดผ่านกลาง
 const bow = (a, b) => {
   const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
@@ -320,7 +321,7 @@ function RotateMap({ rot, onDone }) {
         </svg>
         {[1, 2, 3].map((st) => (
           <div key={st} className="sc-rot-st" style={{ left: `${SPOT[st][0]}%`, top: `${SPOT[st][1]}%`, '--c': BEE[st].color }}>
-            <StationHex color={BEE[st].color} size={120} id={st} />
+            <StationHex color={BEE[st].color} size={120} id={st} play delay={from ? 2250 : 1300} />
             <b className="kanit">S{st} <small>{BEE[st].short}</small></b>
           </div>
         ))}

@@ -158,15 +158,30 @@ export function Hex({ color, kind = 'pass', size = 16, title }) {
 }
 
 // หกเหลี่ยมประจำสถานี · ใส่ id เพื่อวาดไอคอนของสถานีไว้ข้างใน (สีขาวบนสีสถานี หรือสีสถานีเมื่อ color เป็นสีขาว)
-export function StationHex({ color, size = 26, id }) {
+// ลายเซ็นการเคลื่อนไหวของแต่ละสถานี: แยกไอคอนเป็นชิ้นให้ขยับได้
+// S1 ตาชั่งเอียงไปมาแล้วสมดุล · S2 จอยเกมส่ายพร้อมปุ่มกระพริบไล่กัน · S3 หนังสือกางออกแล้วพลิกหน้า
+const SIG = {
+  scale: ['M12 3v18M5 21h14', 'M4 7h16', 'M7 7l-3 7a3 3 0 0 0 6 0z', 'M17 7l-3 7a3 3 0 0 0 6 0z'],
+  game: ['M7 7h10a5 5 0 0 1 0 11H7A5 5 0 0 1 7 7z', 'M7 11v3M5.5 12.5h3', 'M16 12h.01', 'M18 14h.01'],
+  book: ['M4 5a2 2 0 0 1 2-2h5v17H6a2 2 0 0 0-2 2z', 'M20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2z', 'M20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2z'],
+}
+// play = เล่นลายเซ็นครั้งเดียวตอนแสดงขึ้นมา (delay เป็นมิลลิวินาที)
+export function StationHex({ color, size = 26, id, play = false, delay = 0 }) {
   const light = /^#fff(fff)?$/i.test(color)
+  const icon = BEE[id]?.icon
+  const stroke = { fill: 'none', stroke: light ? BEE[id]?.color : '#fff', strokeWidth: 2.6, strokeLinecap: 'round', strokeLinejoin: 'round' }
   return (
     <svg width={size} height={size * 30 / 26} viewBox="0 0 26 30" aria-hidden="true">
       <polygon points="13,1 25,8 25,22 13,29 1,22 1,8" fill={color} />
-      {id && size >= 18 && (
-        <path d={ICONS[BEE[id]?.icon]} transform="translate(5.8 7.8) scale(.6)" fill="none"
-          stroke={light ? BEE[id].color : '#fff'} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      )}
+      {id && size >= 18 && (play && SIG[icon] ? (
+        <g transform="translate(5.8 7.8) scale(.6)" {...stroke}>
+          <g className={'sig sig-' + icon} style={{ '--sd': `${delay}ms` }}>
+            {SIG[icon].map((d, i) => <path key={i} d={d} className={'p' + i} />)}
+          </g>
+        </g>
+      ) : (
+        <path d={ICONS[icon]} transform="translate(5.8 7.8) scale(.6)" {...stroke} />
+      ))}
     </svg>
   )
 }

@@ -1020,7 +1020,7 @@
 .sc-rot-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .sc-rot-ring path { fill: none; stroke: var(--line-3); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 2 22; vector-effect: non-scaling-stroke; animation: ring-march 1s linear infinite; }
 @keyframes ring-march { to { stroke-dashoffset: -24; } }
-.sc-rot-st { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 1vh; }
+.sc-rot-st { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column-reverse; align-items: center; gap: .6vh; }
 .sc-rot-st svg { width: min(11vw, 19vh); height: auto; animation: st-hit .5s var(--ease) 2.25s; }
 .sc-rot.start .sc-rot-st svg { animation-delay: 1.4s; }
 @keyframes st-hit { 40% { transform: scale(1.12); } }
@@ -1033,10 +1033,10 @@
   41% { transform: translate(calc(var(--xm) * 1%), calc(var(--ym) * 1%)); animation-timing-function: cubic-bezier(.3, .4, .55, 1); }
   60%, 100% { transform: translate(calc(var(--x1) * 1%), calc(var(--y1) * 1%)); }
 }
-.sc-rot-tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); padding: .6vh 1.4vw; border-radius: 99px; background: var(--ink); color: var(--honey-soft); font-size: min(2.6vw, 4.6vh); font-weight: 500; white-space: nowrap; }
+.sc-rot-tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -30%); padding: .6vh 1.4vw; border-radius: 99px; background: var(--ink); color: var(--honey-soft); font-size: min(2.6vw, 4.6vh); font-weight: 500; white-space: nowrap; }
 .sc-rot.start .sc-rot-go { animation: none; }
 .sc-rot.start .sc-rot-tag { animation: tag-drop .55s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(.5s + var(--g) * .25s); }
-@keyframes tag-drop { from { opacity: 0; transform: translate(-50%, -160%); } }
+@keyframes tag-drop { from { opacity: 0; transform: translate(-50%, -140%); } }
 .sc-rot-skip { margin: 0; font-size: 13px; color: var(--muted); }
 
 /* ===== จอห้องเรียน: เปิดจอแล้วรวงผึ้งต่อตัวเอง ===== */
@@ -1117,4 +1117,36 @@
   .screen.soon { transition: none; }
   .sc-tu, .sc-tu b, .sc-tu span, .sc-fin-row i, .sc-fin-row i.on, .sc-fin-bee, .sc-fin-stats span { animation: none; }
   .sc-fin-groups { display: none; }
+}
+
+/* ===== ลายเซ็นการเคลื่อนไหวของแต่ละสถานี (StationHex play) ===== */
+.sig, .sig path { transform-box: fill-box; }
+/* S1 ตาชั่ง: คานเอียงซ้าย-ขวา-ซ้ายแล้วสมดุล จานสองข้างขึ้นลงตามปลายคาน */
+.sig-scale .p1 { transform-origin: center; animation: sig-beam .9s ease-in-out var(--sd) both; }
+.sig-scale .p2 { animation: sig-pan-l .9s ease-in-out var(--sd) both; }
+.sig-scale .p3 { animation: sig-pan-r .9s ease-in-out var(--sd) both; }
+@keyframes sig-beam { 25% { transform: rotate(-16deg); } 50% { transform: rotate(10deg); } 75% { transform: rotate(-5deg); } }
+@keyframes sig-pan-l { 25% { transform: translateY(1.4px); } 50% { transform: translateY(-.9px); } 75% { transform: translateY(.45px); } }
+@keyframes sig-pan-r { 25% { transform: translateY(-1.4px); } 50% { transform: translateY(.9px); } 75% { transform: translateY(-.45px); } }
+/* S2 จอยเกม: ส่ายเหมือนกำลังเล่น ปุ่มสองปุ่มกับปุ่มลูกศรกระพริบไล่กัน */
+.sig-game { transform-origin: center; animation: sig-wiggle .8s ease-in-out var(--sd) both; }
+.sig-game .p2 { animation: sig-btn .3s ease-out calc(var(--sd) + .15s) both; }
+.sig-game .p3 { animation: sig-btn .3s ease-out calc(var(--sd) + .38s) both; }
+.sig-game .p1 { animation: sig-pad .3s ease-out calc(var(--sd) + .6s) both; }
+@keyframes sig-wiggle { 20% { transform: rotate(-10deg); } 45% { transform: rotate(8deg); } 70% { transform: rotate(-4deg); } }
+@keyframes sig-btn { 50% { stroke-width: 6.5; } }
+@keyframes sig-pad { 50% { stroke-width: 4; } }
+/* S3 หนังสือ: กางออกจากสันกลาง แล้วพลิกหน้าขวาไปทางซ้ายหนึ่งหน้า */
+.sig-book .p0 { transform-origin: right center; animation: sig-open .6s ease-in-out var(--sd); }
+.sig-book .p1 { transform-origin: left center; animation: sig-open .6s ease-in-out var(--sd); }
+.sig-book .p2 { fill: #fff; fill-opacity: .55; transform-origin: -1px 50%; animation: sig-flip .7s ease-in-out calc(var(--sd) + .5s) both; }
+@keyframes sig-open { 25% { transform: scaleX(.15); } } /* หุบเร็ว ๆ แล้วกางออก (ระหว่างรอเริ่มแสดงปกติ ไม่ค้างหุบ) */
+@keyframes sig-flip { 0% { opacity: 0; transform: none; } 12% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; transform: scaleX(-1); } }
+
+.done-h { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.done-h svg { flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sig, .sig path { animation: none !important; }
+  .sig-book .p2 { display: none; }
 }

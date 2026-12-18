@@ -141,7 +141,7 @@ export default function StationPage() {
           </div>
           <h1>{station?.name || '…'}</h1>
           <div className="bs-tag">
-            <StationHex color={bee.color} size={24} id={stationId} />
+            <StationHex color={bee.color} size={24} id={stationId} play delay={250} key={stationId} />
             <b className="mono">S{stationId}</b>
             {station && <span className="mono">{station.mode}</span>}
           </div>
@@ -214,7 +214,7 @@ function RoundCard({ card, onClose }) {
         <h2 id="rc-title">{stay ? `อยู่ที่ Station ${to} แล้ว` : `ไปที่ Station ${to}`}</h2>
         <div className={'rc-path' + (stay ? ' stay' : '')} aria-hidden="true">
           {!stay && <><span className="rc-from"><StationHex color={BEE[from].color} size={48} id={from} /></span><span className="rc-arrow"><i /><i /><i /></span></>}
-          <span className="rc-to"><StationHex color={BEE[to].color} size={stay ? 96 : 84} id={to} /></span>
+          <span className="rc-to"><StationHex color={BEE[to].color} size={stay ? 96 : 84} id={to} play delay={stay ? 900 : 1150} /></span>
         </div>
         <p className="rc-name">{BEE[to].short}</p>
         {unfinished && <p className="rc-note">ส่งหลักฐาน Station {from} ให้เสร็จก่อน แล้วค่อยย้าย</p>}
@@ -1112,7 +1112,7 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
       <section className={'card center done' + (celeAll ? ' cele-all' : '')}>
         {celeAll && <Confetti />}
         <div className="check"><Bee mood="happy" size={112} className={celeAll ? 'cele-twirl' : 'bee-pop'} outfit={allDone ? 'cap' : undefined} /></div>
-        <h2>ผ่าน Station {stationId} แล้ว</h2>
+        <h2 className="done-h"><StationHex color={BEE[stationId].color} size={30} id={stationId} play={cele} delay={300} />ผ่าน Station {stationId} แล้ว</h2>
         {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
         {group?.length ? (
           <GroupHive members={group} student={student} freshKey={`${student.id}-${stationId}`} celebrate={cele}
