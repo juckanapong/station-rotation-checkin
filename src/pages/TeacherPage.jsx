@@ -404,21 +404,23 @@ function DashView({ d, reload, toast, onRoster }) {
   // Station 1 (ตาชั่ง): เรื่องที่ยังไม่มั่นใจ
   const bals = checkins.filter((c) => c.details?.kind === 'balance')
   const balCount = BAL_UNSURE.map(([id, name]) => ({ id, name, n: bals.filter((c) => c.details.unsure === id).length }))
-  const balMax = Math.max(1, ...balCount.map((u) => u.n))
 
   // Station 2 (เกม): เรื่องที่ยังไม่มั่นใจ และคะแนนผึ้งเร่งรีบ
   const games = checkins.filter((c) => c.details?.kind === 'game')
   const unsureCount = UNSURE.map(([id, name]) => ({ id, name, n: games.filter((c) => c.details.unsure === id).length }))
-  const unsureMax = Math.max(1, ...unsureCount.map((u) => u.n))
   const timedList = games.map((c) => c.details.timed).filter((v) => v !== null && v !== undefined)
   const timedAvg = timedList.length ? timedList.reduce((a, b) => a + b, 0) / timedList.length : null
 
   // Station 3 (Bee Book): ขั้นของบาร์โมเดลที่ยังไม่มั่นใจ และจำนวนครั้งที่ส่ง
   const exits = checkins.filter((c) => c.details?.kind === 'exit')
   const barCount = BAR_UNSURE.map(([id, name]) => ({ id, name, n: exits.filter((c) => c.details.unsure === id).length }))
-  const barMax = Math.max(1, ...barCount.map((u) => u.n))
   const retried = exits.filter((c) => (c.details.attempts || 1) > 1).length
   const notYet = exits.filter((c) => c.status !== 'passed').length
+
+  // ต้องทบทวนท้ายคาบ: เรื่องที่นักเรียนเลือกว่ายังไม่มั่นใจ จากทั้ง 3 สถานี เรียงจากมากไปน้อย (ไม่นับ "มั่นใจ")
+  const reviewRows = [[1, balCount], [2, unsureCount], [3, barCount]]
+    .flatMap(([st, rows]) => rows.filter((u) => u.id !== 'none' && u.n > 0).map((u) => ({ ...u, st })))
+    .sort((x, y) => y.n - x.n)
 
   // เวลาที่ใช้ต่อสถานี (ไม่นับที่ครูอนุมัติแทน)
   const durations = checkins
@@ -579,13 +581,6 @@ function DashView({ d, reload, toast, onRoster }) {
           onOpen={(it) => setDetail({ student: it.student, stationId: it.stationId })} />
       )}
 
-      <section className="b-kpis" aria-label="สรุป">
-        <div className="b-kpi hi"><div className="lbl">ผ่านแล้วทั้งห้อง</div><b className="mono"><CountUp value={totalPassed} /><span>/{active.length * 3}</span></b><small>สถานี</small></div>
-        <div className="b-kpi"><div className="lbl">เช็คอินรอบนี้</div><b className="mono"><CountUp value={checkedNow} /><span>/{active.length}</span></b><small>คน</small></div>
-        <div className="b-kpi"><div className="lbl">ยังไม่เช็คอิน</div><b className="mono"><CountUp value={late.length} /></b><small>{alertOn ? `คน · เกิน ${ALERT_AFTER_MIN} นาที` : `เตือนหลังเริ่มรอบ ${ALERT_AFTER_MIN} นาที`}</small></div>
-        <div className="b-kpi"><div className="lbl">Exit Ticket เฉลี่ย</div><b className="mono">{avg === null ? '–' : avg.toFixed(1)}<span>/{questions.length}</span></b><small>ส่งแล้ว {et.length} คน</small></div>
-        <div className="b-kpi"><div className="lbl">รอบถัดไป</div><b className="mono">{running && round < 3 ? clockAt(endsAt) : '–'}</b><small>{running && round < 3 ? 'เริ่มอัตโนมัติ' : running ? 'รอบนี้รอบสุดท้าย' : 'ยังไม่เริ่ม'}</small></div>
-      </section>
 
       <section className="b-bottom">
         <div className="panel" id="status-table">
@@ -620,7 +615,7 @@ function DashView({ d, reload, toast, onRoster }) {
                 </div>
               )
             })}
-            <p className="muted small" style={{ margin: '4px 0 0' }}>ทั้งห้องผ่านแล้ว {totalPassed} จาก {active.length * 3} สถานี</p>
+            <p className="muted small" style={{ margin: '4px 0 0' }}>ทั้งห้องผ่านแล้ว <CountUp value={totalPassed} /> จาก {active.length * 3} สถานี{running && round > 0 ? ` · รอบนี้เช็คอินแล้ว ${checkedNow}/${active.length} คน` : ''}</p>
           </div>
 
           <div className="panel">
@@ -642,57 +637,7 @@ function DashView({ d, reload, toast, onRoster }) {
             )}
           </div>
 
-          {bals.length > 0 && (
-            <div className="panel b-game">
-              <h2>ตาชั่ง S1: ยังไม่มั่นใจ</h2>
-              <ul className="b-meta"><li>ส่งสมการจากตาชั่งแล้ว {bals.length} คน</li></ul>
-              {balCount.map((u) => (
-                <div key={u.id} className={'b-q' + (u.id === 'none' ? ' calm' : '')}>
-                  <div className="b-q-top"><span>{u.name}</span><b className="mono">{u.n} คน</b></div>
-                  <div className={'b-bar' + (u.id === 'none' ? ' green' : '')}><i style={{ transform: `scaleX(${u.n / balMax})` }} /></div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="panel b-game">
-            <h2>เรื่องที่ยังไม่มั่นใจ</h2>
-            {games.length === 0 ? <p className="muted">ยังไม่มีคนส่งหลักฐาน Bee Math Game</p> : (
-              <>
-                <ul className="b-meta">
-                  <li>Bee Math Game ส่งแล้ว {games.length} คน</li>
-                  {timedAvg !== null && <li>ผึ้งเร่งรีบเฉลี่ย <b className="mono">{+timedAvg.toFixed(1)}</b> ข้อ ({timedList.length} คนเล่น)</li>}
-                </ul>
-                {unsureCount.map((u) => (
-                  <div key={u.id} className={'b-q' + (u.id === 'none' ? ' calm' : '')}>
-                    <div className="b-q-top"><span>{u.name}</span><b className="mono">{u.n} คน</b></div>
-                    <div className={'b-bar' + (u.id === 'none' ? ' green' : '')}><i style={{ transform: `scaleX(${u.n / unsureMax})` }} /></div>
-                  </div>
-                ))}
-                <p className="muted small" style={{ margin: '4px 0 0' }}>นักเรียนเลือกเองตอนส่งหลักฐาน ใช้สรุปท้ายคาบได้</p>
-              </>
-            )}
-          </div>
-
-          <div className="panel b-game b-bar-unsure">
-            <h2>ขั้นบาร์โมเดลที่ยังไม่มั่นใจ</h2>
-            {exits.length === 0 ? <p className="muted">ยังไม่มีคนส่ง Exit Ticket ของ Bee Book</p> : (
-              <>
-                <ul className="b-meta">
-                  <li>Bee Book ส่งแล้ว {exits.length} คน</li>
-                  {notYet > 0 && <li>ยังไม่ผ่าน <b>{notYet}</b> คน</li>}
-                  {retried > 0 && <li>ส่งใหม่ {retried} คน</li>}
-                </ul>
-                {barCount.map((u) => (
-                  <div key={u.id} className={'b-q' + (u.id === 'none' ? ' calm' : '')}>
-                    <div className="b-q-top"><span>{u.name}</span><b className="mono">{u.n} คน</b></div>
-                    <div className={'b-bar' + (u.id === 'none' ? ' green' : '')}><i style={{ transform: `scaleX(${u.n / barMax})` }} /></div>
-                  </div>
-                ))}
-                <p className="muted small" style={{ margin: '4px 0 0' }}>ข้อ 5 ของ Exit Ticket ใช้เลือกขั้นที่จะทบทวนท้ายคาบ</p>
-              </>
-            )}
-          </div>
+          <ReviewPanel rows={reviewRows} sent={[bals.length, games.length, exits.length]} timedAvg={timedAvg} timedN={timedList.length} notYet={notYet} retried={retried} />
         </div>
       </section>
 
@@ -1029,6 +974,24 @@ function StudentRow({ s, onSave, onRemove }) {
 
 // แผง "ใครต้องการครูตอนนี้": เรียงด่วนก่อน · กด "รับทราบ" เพื่อซ่อน (จะกลับมาเองเมื่อสถานะของคนนั้นเปลี่ยน)
 const NEED_LIMIT = 6
+
+// คนที่ยังไม่เข้าสถานีเดียวกัน (กลุ่มเดียวกันในรอบนี้) รวมเป็นการ์ดเดียว: ครูเดินไปตามทั้งกลุ่มทีเดียว
+function groupLate(items) {
+  const out = [], late = {}
+  items.forEach((it) => {
+    if (it.kind !== 'late') return out.push(it)
+    if (late[it.stationId]) return late[it.stationId].members.push(it)
+    late[it.stationId] = { ...it, members: [it] }
+    out.push(late[it.stationId])
+  })
+  return out.map((it) => {
+    if (!it.members || it.members.length < 2) return it.members ? it.members[0] : it
+    const names = it.members.map((m) => m.student.name)
+    return { ...it, id: `late-${it.stationId}`, student: null, badge: String(names.length),
+      title: `${names.join(', ')} ยังไม่เข้า S${it.stationId}`, tag: null,
+      sub: `กลุ่ม ${it.group} · ${it.sub}` }
+  })
+}
 function NeedsPanel({ sessionId, items, total, onOpen }) {
   const [hidden, setHidden] = useLocal(`src_needs_${sessionId}`, {})
   const [all, setAll] = useState(false)
@@ -1036,7 +999,8 @@ function NeedsPanel({ sessionId, items, total, onOpen }) {
   const muted = items.length - shown.length
   const people = new Set(items.filter((it) => it.student).map((it) => it.student.id)).size
   const fine = Math.max(0, total - people)
-  const list = all ? shown : shown.slice(0, NEED_LIMIT)
+  const cards = groupLate(shown)
+  const list = all ? cards : cards.slice(0, NEED_LIMIT)
   const count = shown.filter((it) => it.level !== 'info').length
 
   useEffect(() => {
@@ -1067,18 +1031,50 @@ function NeedsPanel({ sessionId, items, total, onOpen }) {
               </div>
               <div className="b-need-act">
                 {it.student && <button className="btn small" onClick={() => onOpen(it)}>ดู / อนุมัติ</button>}
-                <button className="btn small ghost" onClick={() => setHidden({ ...hidden, [it.id]: it.sig })} aria-label={`รับทราบ: ${it.title}`}>รับทราบ</button>
+                <button className="btn small ghost" onClick={() => setHidden({ ...hidden, ...Object.fromEntries((it.members || [it]).map((m) => [m.id, m.sig])) })} aria-label={`รับทราบ: ${it.title}`}>รับทราบ</button>
               </div>
             </li>
           ))}
         </ul>
       )}
       <div className="b-needs-foot">
-        {shown.length > NEED_LIMIT && <button className="link" onClick={() => setAll(!all)}>{all ? 'ย่อรายการ' : `ดูอีก ${shown.length - NEED_LIMIT} รายการ`}</button>}
+        {cards.length > NEED_LIMIT && <button className="link" onClick={() => setAll(!all)}>{all ? 'ย่อรายการ' : `ดูอีก ${cards.length - NEED_LIMIT} รายการ`}</button>}
         {fine > 0 && <span className="muted">อีก {fine} คนเรียบร้อยดี ไม่ต้องทำอะไร</span>}
         {muted > 0 && <button className="link" onClick={() => setHidden({})}>แสดงที่รับทราบแล้ว ({muted})</button>}
       </div>
     </section>
+  )
+}
+
+// แผง "ต้องทบทวนท้ายคาบ": รวมเรื่องที่ยังไม่มั่นใจของ S1 ตาชั่ง · S2 เกม · S3 ขั้นบาร์โมเดล ไว้ที่เดียว
+const REVIEW_TOP = 4
+function ReviewPanel({ rows, sent, timedAvg, timedN, notYet, retried }) {
+  const [all, setAll] = useState(false)
+  const max = Math.max(1, ...rows.map((r) => r.n))
+  const total = sent[0] + sent[1] + sent[2]
+  const list = all ? rows : rows.slice(0, REVIEW_TOP)
+  const notes = [
+    sent.some(Boolean) && `ส่งแล้ว ${[1, 2, 3].filter((i) => sent[i - 1]).map((i) => `S${i} ${sent[i - 1]} คน`).join(' · ')}`,
+    timedAvg !== null && `ผึ้งเร่งรีบเฉลี่ย ${+timedAvg.toFixed(1)} ข้อ (${timedN} คนเล่น)`,
+    notYet > 0 && `Exit Ticket ยังไม่ผ่าน ${notYet} คน${retried ? ` · ส่งใหม่ ${retried} คน` : ''}`,
+  ].filter(Boolean)
+  return (
+    <div className="panel b-review">
+      <h2>ต้องทบทวนท้ายคาบ</h2>
+      {total === 0 ? <p className="muted">นักเรียนจะเลือกเรื่องที่ยังไม่มั่นใจตอนส่งหลักฐาน สรุปจะขึ้นที่นี่</p>
+        : rows.length === 0 ? <p className="muted">ทุกคนที่ส่งแล้วบอกว่ามั่นใจทุกเรื่อง</p> : (
+          <ol className="b-review-list">
+            {list.map((r) => (
+              <li key={`${r.st}-${r.id}`} style={stVars(r.st)}>
+                <div className="b-q-top"><span><b className="b-review-st">S{r.st}</b>{r.name}</span><b className="mono">{r.n} คน</b></div>
+                <div className="b-bar"><i style={{ transform: `scaleX(${r.n / max})` }} /></div>
+              </li>
+            ))}
+          </ol>
+        )}
+      {rows.length > REVIEW_TOP && <button className="link" onClick={() => setAll(!all)}>{all ? 'ย่อ' : `ดูอีก ${rows.length - REVIEW_TOP} เรื่อง`}</button>}
+      {notes.length > 0 && <p className="muted small b-review-notes">{notes.join(' · ')}</p>}
+    </div>
   )
 }
 

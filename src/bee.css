@@ -121,14 +121,6 @@
 .b-feed-row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ตัวเลขสรุป */
-.b-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--paper); border: 0; border-radius: var(--r-card); overflow: hidden; }
-.b-kpi { padding: 20px 24px; }
-.b-kpi + .b-kpi { box-shadow: inset 1px 0 var(--line); } /* taste-skill-ignore: เส้นแบ่งตัวเลขในการ์ดเดียว (แบบที่หน้าจอแอปใช้) */
-.b-kpi.hi { background: var(--honey-soft); }
-.b-kpi.hi .lbl, .b-kpi.hi small { color: var(--ink-2); }
-.b-kpi b { display: block; font-size: 34px; font-weight: 500; line-height: 1.3; }
-.b-kpi b span:not(.count) { font-size: 16px; font-weight: 400; opacity: .7; }
-.b-kpi small { font-size: 13px; color: var(--muted); }
 
 /* เส้นทางของแต่ละกลุ่ม */
 .b-sec { display: flex; flex-direction: column; gap: 18px; padding-top: 32px; }
@@ -174,8 +166,8 @@
 .b-matrix td.nm { text-align: left; padding-left: 0; white-space: nowrap; }
 .b-matrix td.nm .mono { color: var(--faint); display: inline-block; width: 28px; }
 .b-cell { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; width: 76px; height: 34px; border-radius: 12px; cursor: pointer; border: 1.5px solid transparent; background: var(--cream-2); color: var(--ink); transition: background-color .25s var(--ease), border-color .25s var(--ease), transform .12s var(--ease); }
-.b-cell.pass { background: var(--c); border-color: var(--c); color: var(--on-color); font-weight: 600; }
-.b-cell.prog { background: var(--soft); border: 1.5px solid var(--c); color: var(--ink-2); }
+.b-cell.pass { background: var(--line-c); border-color: var(--line-c); color: color-mix(in srgb, var(--c) 82%, #000); font-weight: 600; }
+.b-cell.prog { background: var(--paper); border: 1.5px solid var(--c); color: var(--ink); }
 .b-cell.late { background: var(--ink); border-color: var(--ink); color: var(--honey); font-weight: 600; }
 .b-cell:hover { filter: brightness(.95); }
 .b-bar-row { display: grid; grid-template-columns: 100px minmax(0, 1fr) 48px; gap: 12px; align-items: center; margin-bottom: 12px; }
@@ -375,12 +367,8 @@
   .b-nav { order: 3; flex-basis: 100%; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; margin: 0 -8px; }
   .b-nav button, .b-nav a { white-space: nowrap; flex: none; }
   .b-user { margin-left: auto; }
-  .b-kpi { padding: 14px 16px; }
-  .b-kpi b { font-size: 28px; }
 }
 @media (max-width: 700px) {
-  .b-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .b-kpi.hi { grid-column: 1 / -1; }
   .b-user .mono { display: none; }
 }
 
@@ -1211,3 +1199,12 @@
   .b-matrix td.nm .mono { width: 22px; }
   .b-cell { width: 100%; min-width: 56px; }
 }
+
+/* แผง "ต้องทบทวนท้ายคาบ": เรื่องที่ยังไม่มั่นใจจากทั้ง 3 สถานี */
+.b-review h2 { margin-bottom: 14px; }
+.b-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.b-review-list .b-bar { height: 8px; margin-top: 5px; }
+.b-review-list .b-bar i { background: var(--c); }
+.b-review-st { display: inline-block; min-width: 26px; margin-right: 8px; font-family: var(--font-num); font-weight: 600; color: color-mix(in srgb, var(--c) 82%, #000); }
+.b-review .link { margin-top: 10px; }
+.b-review-notes { margin: 14px 0 0; }
