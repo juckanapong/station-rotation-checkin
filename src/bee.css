@@ -1150,3 +1150,19 @@
   .sig, .sig path { animation: none !important; }
   .sig-book .p2 { display: none; }
 }
+
+/* ตารางเส้นทาง: แถบ "ตอนนี้" เลื่อนไปคอลัมน์ถัดไปเมื่อเปลี่ยนรอบ */
+.b-lanes { position: relative; }
+.b-lanes > .lbl, .b-lane-name, .b-seg { position: relative; z-index: 1; }
+.b-lane-band { grid-row: 1 / span 4; align-self: stretch; margin: -6px -6px; border-radius: 22px; background: var(--honey-soft); z-index: 0; pointer-events: none; }
+.b-lane-band.glide { animation: band-glide .85s var(--ease) .1s backwards; }
+.b-lane-band.drop { animation: band-drop .6s var(--ease) backwards; }
+@keyframes band-glide { from { transform: translateX(-100%); } }
+@keyframes band-drop { from { opacity: 0; transform: scaleY(.85); } }
+.b-seg.leave { animation: seg-done .7s var(--ease) .15s backwards; }
+@keyframes seg-done { from { clip-path: inset(0 100% 0 0 round 16px); } to { clip-path: inset(0 0 0 0 round 16px); } }
+.b-seg.arrive { animation: seg-arrive .5s var(--ease) calc(.7s + var(--g) * 90ms) backwards; }
+@keyframes seg-arrive { from { opacity: .3; transform: scale(.94); } }
+@media (prefers-reduced-motion: reduce) {
+  .b-lane-band.glide, .b-lane-band.drop, .b-seg.arrive, .b-seg.leave { animation: none; }
+}

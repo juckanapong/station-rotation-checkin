@@ -345,6 +345,18 @@ function DashView({ d, reload, toast, onRoster }) {
   const timeUp = running && remaining !== null && remaining <= 0
   const roundPct = running && startMs ? Math.min(100, Math.max(0, (elapsedMin / minutes) * 100)) : status === 'ended' ? 100 : 0
 
+  // รอบเปลี่ยนสด ๆ (ครูกดข้าม/หมดเวลา) → แถบ "ตอนนี้" ในตารางเส้นทางเลื่อนไปคอลัมน์ถัดไป
+  const seenRound = useRef(null)
+  const [shift, setShift] = useState(null)
+  useEffect(() => {
+    const prev = seenRound.current
+    seenRound.current = session ? { id: session.id, round } : null
+    if (!prev || !session || prev.id !== session.id || round <= prev.round) return
+    setShift({ from: prev.round, id: Date.now() })
+    const t = setTimeout(() => setShift(null), 1800)
+    return () => clearTimeout(t)
+  }, [session?.id, round]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // หมดเวลารอบ 1–2 → เปลี่ยนรอบอัตโนมัติ (ลองซ้ำทุก 3 วินาทีจนกว่าจะเปลี่ยนสำเร็จ)
   useEffect(() => {
     if (timeUp && round < 3) advanceIfDue(session, now).then((ok) => ok && reload())
@@ -692,17 +704,18 @@ function DashView({ d, reload, toast, onRoster }) {
             </a>
           </div>
           <div className="panel" style={{ overflowX: 'auto' }}>
-            <div className="b-lanes">
-              <span />
+            <div className={'b-lanes' + (shift ? ' shifting' : '')}>
+              <span style={{ gridArea: '1 / 1' }} />
+              {running && <i key={shift?.id || 'band'} className={'b-lane-band' + (shift ? (shift.from ? ' glide' : ' drop') : '')} style={{ gridColumn: round + 1 }} aria-hidden="true" />}
               {[1, 2, 3].map((r) => (
-                <span key={r} className="lbl" style={r === round && running ? { color: 'var(--ink)' } : undefined}>
+                <span key={r} className="lbl" style={{ gridArea: `1 / ${r + 1}`, ...(r === round && running ? { color: 'var(--ink)' } : {}) }}>
                   รอบ {r}{r === round && running ? ' · ตอนนี้' : r < round ? ' · จบแล้ว' : startMs ? ` · ${clockAt(startMs + (r - round) * minutes * 60000)}` : ''}
                 </span>
               ))}
               {[1, 2, 3].map((g) => {
                 const members = active.filter((s) => s.group_no === g)
                 return [
-                  <div key={`n${g}`} className="b-lane-name"><b>กลุ่ม {g}</b><small className="mono">{members.length} คน</small></div>,
+                  <div key={`n${g}`} className="b-lane-name" style={{ gridArea: `${g + 1} / 1` }}><b>กลุ่ม {g}</b><small className="mono">{members.length} คน</small></div>,
                   ...[1, 2, 3].map((r) => {
                     const st = expectedStation(g, r)
                     const passed = members.filter((s) => byKey[`${s.id}-${st}`]?.status === 'passed').length
@@ -710,8 +723,9 @@ function DashView({ d, reload, toast, onRoster }) {
                     const label = state === 'next'
                       ? (running && startMs ? `เริ่ม ${clockAt(startMs + (r - round) * minutes * 60000)}` : 'ยังไม่ถึง')
                       : `ผ่าน ${passed}/${members.length}`
+                    const moved = shift && (r === round ? ' arrive' : r === shift.from ? ' leave' : '')
                     return (
-                      <div key={`${g}-${r}`} className={`b-seg ${state}`} style={stVars(st)}>
+                      <div key={`${g}-${r}`} className={`b-seg ${state}${moved || ''}`} style={{ ...stVars(st), gridArea: `${g + 1} / ${r + 1}`, '--g': g - 1 }}>
                         {state === 'now' && <i className="fill" style={{ transform: `scaleX(${members.length ? passed / members.length : 0})` }} />}
                         <div className="b-seg-top"><b className="mono">S{st}</b><span>{label}</span></div>
                         <div className="b-seg-name">{BEE[st].short}</div>
