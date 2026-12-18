@@ -1,4 +1,4 @@
-import { HashRouter, Routes, Route, Link } from 'react-router-dom'
+import { HashRouter, Routes, Route } from 'react-router-dom'
 import { configured } from './api'
 import { lazy, Suspense } from 'react'
 import StationPage from './pages/StationPage.jsx'
@@ -7,53 +7,7 @@ const TeacherPage = lazy(() => import('./pages/TeacherPage.jsx'))
 const QrPage = lazy(() => import('./pages/QrPage.jsx'))
 const DisplayPage = lazy(() => import('./pages/DisplayPage.jsx'))
 const ScreenPage = lazy(() => import('./pages/ScreenPage.jsx'))
-import { BEE, MODE_TH } from './config'
-import { BeeLogo, StationHex, RotationMap } from './bee.jsx'
-
-const MODE = { 1: MODE_TH['Face-to-Face'], 2: MODE_TH.Online, 3: MODE_TH.Online }
-
-function Home() {
-  return (
-    <div className="bee">
-      <main className="h-wrap">
-        <div className="b-brand"><BeeLogo size={44} /><div><b>Bee Math</b><small>Station Rotation</small></div></div>
-        <section className="h-hero">
-          <div>
-            <h1 className="h-title"><span className="nowrap">สมการเชิงเส้น</span><span className="nowrap">ตัวแปรเดียว</span></h1>
-            <p className="h-lead">3 สถานี สถานีละ 15 นาที ทุกกลุ่มหมุนจนครบ นักเรียนเลือกสถานีที่กลุ่มตัวเองอยู่ แล้วกรอกรหัส 4 หลักที่สถานี</p>
-          </div>
-          <RotationMap />
-        </section>
-
-        <h2 className="h-h2">เช็คอินสถานี</h2>
-        <div className="h-stations">
-          {[1, 2, 3].map((i) => (
-            <Link key={i} to={`/station/${i}`} className="h-st" style={{ '--c': BEE[i].color, '--soft': BEE[i].soft, '--line-c': BEE[i].line }}>
-              <span className="h-st-top"><StationHex color={BEE[i].color} size={30} id={i} /><b className="mono">S{i}</b><span>{MODE[i]}</span></span>
-              <span className="h-st-name">{BEE[i].short}</span>
-              <span className="h-st-go">เช็คอิน
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 7h10M8 3l4 4-4 4" /></svg>
-              </span>
-            </Link>
-          ))}
-        </div>
-
-        <h2 className="h-h2">สำหรับครู</h2>
-        <div className="h-teacher">
-          <Link to="/teacher" className="h-t primary">
-            <b>หน้าครู</b><small>ควบคุมคาบ ดูสถานะนักเรียน</small>
-          </Link>
-          <Link to="/screen" className="h-t">
-            <b>จอห้องเรียน</b><small>เปิดบนโปรเจกเตอร์</small>
-          </Link>
-          <Link to="/qr" className="h-t">
-            <b>พิมพ์ QR Code</b><small>ติดไว้ที่แต่ละสถานี</small>
-          </Link>
-        </div>
-      </main>
-    </div>
-  )
-}
+import Home from './Home.jsx'
 
 function NotConfigured() {
   return (

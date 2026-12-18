@@ -5,7 +5,7 @@ import { BEE } from '../config'
 import { BeeLogo, StationHex } from '../bee.jsx'
 
 const INFO = {
-  1: { name: 'ชั่ง (มันส์) เถอะ Station', mode: 'ทำกับครู' },
+  1: { name: 'ชั่ง (มันส์) เถอะ Station', mode: 'Face-to-Face' },
   2: { name: 'Bee Math Game Station', mode: 'ออนไลน์' },
   3: { name: 'สมการนี้มีรัก Station', mode: 'ออนไลน์' },
 }

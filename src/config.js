@@ -7,8 +7,8 @@ export const THEME = {
 
 // สีสถานีสำหรับหน้าครูและจอห้องเรียน (ธีม Bee Math)
 // สีสถานีปรับให้เข้ากับโทนน้ำผึ้ง (น้ำเงินคราม แดงทับทิม เขียวใบไม้) ตัวอักษรขาวบนสีนี้ผ่าน 4.5:1 · แต่ละสถานีมีไอคอนของตัวเอง ไม่พึ่งสีอย่างเดียว
-// รูปแบบสถานีจากฐานข้อมูล (stations.mode) แสดงเป็นภาษาไทย
-export const MODE_TH = { 'Face-to-Face': 'ทำกับครู', Online: 'ออนไลน์' }
+// รูปแบบสถานีจากฐานข้อมูล (stations.mode): Online แสดงเป็นภาษาไทย · Face-to-Face คงคำเดิมตามที่ครูใช้ในแผนการสอน
+export const MODE_TH = { 'Face-to-Face': 'Face-to-Face', Online: 'ออนไลน์' }
 export const modeTh = (m) => MODE_TH[m] || m
 
 export const BEE = {
