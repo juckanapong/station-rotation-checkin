@@ -90,6 +90,9 @@ export default function StationPage() {
   const running = session?.status === 'running'
   const soon = running && remaining !== null && remaining > 0 && remaining < 60000
   const final = soon && remaining < 10000
+  // หมดเวลารอบ 3 แล้ว แต่ครูยังไม่กดจบคาบ (รอบ 1–2 ระบบเปลี่ยนรอบให้เอง)
+  const over = running && session.current_round >= 3 && timeUp
+  const doneAll = !!ctx && [1, 2, 3].every((st) => ctx.my_checkins.some((c) => c.station_id === st && c.status === 'passed'))
   const roundSt = running && student ? expectedStation(student.group_no, session.current_round) : null
   const roundPassed = !!roundSt && !!ctx?.my_checkins.some((c) => c.station_id === roundSt && c.status === 'passed')
   const soonMsg = !student || !roundSt ? 'อีกไม่ถึง 1 นาทีจะหมดรอบนี้'
@@ -147,7 +150,13 @@ export default function StationPage() {
           </div>
           <h1>{station?.name || '…'}</h1>
           {station?.subtitle && <p>{station.subtitle}</p>}
-          {session?.status === 'running' && (
+          {/* ผ่านครบแล้ว: หน้าจบภารกิจบอกเรื่องหมดเวลาเอง หัวหน้าไม่ต้องบอกซ้ำ */}
+          {over ? (!(student && doneAll) && (
+            <div className="bs-over" role="status">
+              <Bee mood="wait" size={44} quiet />
+              <span><b>หมดเวลาแล้ว</b>{student ? 'รอครูสรุปท้ายคาบนะ' : 'จบรอบสุดท้ายแล้ว'}</span>
+            </div>
+          )) : session?.status === 'running' && (
             <div className={'bs-timer' + (soon ? ' is-soon' : '')}>
               <b className={'mono' + (timeUp ? ' over' : soon ? ' soon' : '') + (final ? ' final' : '')}><Digits text={remaining === null ? '--:--' : fmtClock(remaining)} /></b>
               {soon && <span className="bs-hurry"><Bee mood="wow" size={52} quiet /></span>}
@@ -192,6 +201,7 @@ export default function StationPage() {
             stationId={stationId}
             student={student}
             reload={load}
+            over={over}
             scanned={scanned}
             onScanUsed={() => setScan(null)}
           />
@@ -311,7 +321,7 @@ function PickStudent({ students, onPick, stationId, round }) {
   )
 }
 
-function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScanUsed }) {
+function StudentFlow({ ctx, station, stationId, student, reload, over, scanned, onScanUsed }) {
   const session = ctx.session
   const sessionKey = `src_ci_${session?.id}_${stationId}_${student.id}`
   const [local, setLocal] = useLocal(sessionKey, null) // { checkin_id, code }
@@ -320,19 +330,15 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
 
   const header = null // ชื่อนักเรียนและปุ่ม "ไม่ใช่ฉัน" อยู่ในส่วนหัวของหน้า (StationPage)
 
-  if (session?.status === 'ended') {
+  // หน้าจบภารกิจ: ครูกดจบคาบ หรือหมดเวลารอบ 3 แล้วผ่านครบ 3 สถานี (หน้าเดียวกันทั้งสองแบบ)
+  if (session?.status === 'ended' || (over && passedAll.length === 3)) {
     return (
-      <>
+      <div className="step" key="finish">
         {header}
-        <section className="card center done step">
-          <div className="big-icon"><Bee mood={passedAll.length === 3 ? 'happy' : 'wait'} size={104} outfit={passedAll.length === 3 ? 'cap' : undefined} /></div>
-          <h2>จบกิจกรรมแล้ว</h2>
-          <p>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี</p>
-          {ctx.group?.length ? <GroupHive members={ctx.group} student={student} /> : <ProgressDots passedAll={passedAll} />}
-          <p className="muted">{passedAll.length === 3 ? 'ครบทุกสถานี เยี่ยมมาก!' : 'สถานีที่ยังไม่ผ่าน ให้แจ้งครู'}</p>
-        </section>
-        <Recap ctx={ctx} />
-      </>
+        <Finish session={session} student={student} passedAll={passedAll} group={ctx.group} />
+        <Recap ctx={ctx} reveal={firstTime(`src_recap_${session.id}_${student.id}`)} />
+        {stationId === 3 && <Solutions list={ctx.solutions} />}
+      </div>
     )
   }
 
@@ -353,7 +359,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, scanned, onScan
     return (
       <div className="step" key="done">
         {header}
-        <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} group={ctx.group} />
+        <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} group={ctx.group} over={over} />
         {passedAll.length === 3 && <Recap ctx={ctx} reveal={firstTime(`src_recap_${session.id}_${student.id}`)} />}
         {stationId === 3 && <Solutions list={ctx.solutions} />}
       </div>
@@ -1126,7 +1132,7 @@ function NextButton({ to }) {
   )
 }
 
-function Done({ stationId, mine, student, session, passedAll, group }) {
+function Done({ stationId, mine, student, session, passedAll, group, over }) {
   const g = student.group_no
   const r = session.current_round
   const nowAt = expectedStation(g, r)
@@ -1147,7 +1153,7 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
         {mine.max_score ? <p className="score">คะแนน {mine.score}/{mine.max_score}</p> : null}
         {group?.length ? (
           <GroupHive members={group} student={student} freshKey={`${student.id}-${stationId}`} celebrate={cele}
-            stuck={nowAt === stationId ? group.filter((m) => m.id !== student.id && !m.passed.includes(stationId)) : []} stationId={stationId} />
+            stuck={nowAt === stationId && !over ? group.filter((m) => m.id !== student.id && !m.passed.includes(stationId)) : []} stationId={stationId} />
         ) : <ProgressDots passedAll={passedAll} />}
         {allDone ? (
           <p className={celeAll ? 'cele-all-msg' : undefined}>ครบทุกสถานีแล้ว เยี่ยมมาก!</p>
@@ -1162,6 +1168,28 @@ function Done({ stationId, mine, student, session, passedAll, group }) {
         )}
       </section>
     </>
+  )
+}
+
+// หน้าจบภารกิจ · ฉลองครั้งเดียว ถ้าเพิ่งฉลองครบ 3 สถานีไปในหน้านี้แล้ว ไม่โปรยซ้ำ
+function Finish({ session, student, passedAll, group }) {
+  const all = passedAll.length === 3
+  const ended = session.status === 'ended'
+  const celeAllKey = `src_cele_all_${session.id}_${student.id}`
+  const justCeled = celeSeen.get(celeAllKey) === true
+  const party = firstTime(all ? `src_fin_${session.id}_${student.id}` : null) && !justCeled
+  useEffect(() => { if (party) buzz([40, 60, 40, 60, 120]) }, [party])
+  return (
+    <section className={'card center done finish' + (party ? ' cele-all' : '')}>
+      {party && <Confetti />}
+      <div className="check"><Bee mood={all ? 'happy' : 'wait'} size={112} className={party ? 'cele-twirl' : 'bee-pop'} outfit={all ? 'cap' : undefined} /></div>
+      <h2 className="fin-h">{all ? 'ครบ 3 สถานีแล้ว!' : 'จบกิจกรรมแล้ว'}</h2>
+      <p className="fin-sub">
+        {all ? (ended ? 'ครูจบคาบแล้ว เก่งมาก ดูสรุปของตัวเองได้ด้านล่าง' : 'หมดเวลาแล้ว รอครูสรุปท้ายคาบนะ ระหว่างรอดูสรุปของตัวเองด้านล่างได้')
+          : <>ผ่านไป <b>{passedAll.length}</b> จาก 3 สถานี สถานีที่ยังไม่ผ่าน ให้แจ้งครู</>}
+      </p>
+      {group?.length ? <GroupHive members={group} student={student} /> : <ProgressDots passedAll={passedAll} />}
+    </section>
   )
 }
 
