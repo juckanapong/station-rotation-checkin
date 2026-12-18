@@ -203,6 +203,30 @@ export function Digits({ text }) {
   )
 }
 
+// ตัวเลขที่ไล่นับไปหาค่าใหม่เมื่อข้อมูลเปลี่ยน (ครั้งแรกแสดงค่าเลย) · เพิ่มขึ้น → เด้งเป็นสีน้ำผึ้งครู่หนึ่ง
+export function CountUp({ value }) {
+  const [shown, setShown] = useState(value)
+  const [up, setUp] = useState(0)
+  const cur = useRef(value)
+  useEffect(() => {
+    const from = cur.current
+    if (typeof value !== 'number' || typeof from !== 'number' || from === value) { cur.current = value; setShown(value); return }
+    if (value > from) setUp((n) => n + 1)
+    if (reduceMotion()) { cur.current = value; setShown(value); return }
+    const t0 = performance.now(), dur = Math.min(900, 300 + Math.abs(value - from) * 70)
+    let raf = 0
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / dur)
+      const v = Math.round(from + (value - from) * (1 - (1 - k) ** 3))
+      cur.current = v; setShown(v)
+      if (k < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf) // ค่าเปลี่ยนอีกระหว่างนับ: นับต่อจากตัวเลขที่แสดงอยู่
+  }, [value])
+  return <span className={'count' + (up ? ' up' : '')} key={up}>{shown}</span>
+}
+
 // โครงร่างระหว่างโหลด: กันหน้ากระโดด และบอกโปรแกรมอ่านหน้าจอว่ากำลังโหลด
 export function Skeleton({ rows = [70, 100, 85], label = 'กำลังโหลด', className = '' }) {
   return (

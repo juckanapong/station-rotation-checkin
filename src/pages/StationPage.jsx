@@ -86,6 +86,22 @@ export default function StationPage() {
     : null
   const remaining = endsAt ? endsAt - (now + offset) : null
   const timeUp = remaining !== null && remaining <= 0
+  // นาทีสุดท้าย: ตัวเลขเต้นทุกวินาที ผึ้งรีบ ๆ บอกว่าต้องทำอะไร (10 วิสุดท้ายเต้นเร็วขึ้น)
+  const running = session?.status === 'running'
+  const soon = running && remaining !== null && remaining > 0 && remaining < 60000
+  const final = soon && remaining < 10000
+  const roundSt = running && student ? expectedStation(student.group_no, session.current_round) : null
+  const roundPassed = !!roundSt && !!ctx?.my_checkins.some((c) => c.station_id === roundSt && c.status === 'passed')
+  const soonMsg = !student || !roundSt ? 'อีกไม่ถึง 1 นาทีจะหมดรอบนี้'
+    : !roundPassed ? 'อีกไม่ถึง 1 นาที! รีบส่งงานให้ทันนะ'
+      : session.current_round < 3 ? `ใกล้หมดเวลา เตรียมย้ายไป Station ${expectedStation(student.group_no, session.current_round + 1)}`
+        : 'ใกล้หมดเวลาแล้ว ทำได้ดีมาก!'
+  const soonBuzzed = useRef(null)
+  useEffect(() => {
+    if (!soon) return
+    const k = `${session.id}:${session.current_round}`
+    if (soonBuzzed.current !== k) { soonBuzzed.current = k; buzz([80, 80, 80]) }
+  }, [soon, session])
 
   // เปลี่ยนรอบระหว่างเปิดหน้าอยู่ → การ์ดบอกว่าไปสถานีไหน (ไม่ขึ้นตอนเปิดหน้าครั้งแรก)
   const lastRound = useRef(null)
@@ -131,9 +147,11 @@ export default function StationPage() {
           </div>
           {station?.subtitle && <p>{station.subtitle}</p>}
           {session?.status === 'running' && (
-            <div className="bs-timer">
-              <b className={'mono' + (timeUp ? ' over' : remaining !== null && remaining < 60000 ? ' soon' : '')}><Digits text={remaining === null ? '--:--' : fmtClock(remaining)} /></b>
+            <div className={'bs-timer' + (soon ? ' is-soon' : '')}>
+              <b className={'mono' + (timeUp ? ' over' : soon ? ' soon' : '') + (final ? ' final' : '')}><Digits text={remaining === null ? '--:--' : fmtClock(remaining)} /></b>
+              {soon && <span className="bs-hurry"><Bee mood="wow" size={52} quiet /></span>}
               <div className="b-track"><i style={{ transform: `scaleX(${remaining === null ? 0 : Math.min(1, Math.max(0, 1 - remaining / (session.round_minutes * 60000)))})` }} /></div>
+              {soon && <p className="bs-soon-msg" role="status">{soonMsg}</p>}
             </div>
           )}
         </div>

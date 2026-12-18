@@ -127,7 +127,7 @@
 .b-kpi.hi { background: var(--honey-soft); }
 .b-kpi.hi .lbl, .b-kpi.hi small { color: var(--ink-2); }
 .b-kpi b { display: block; font-size: 34px; font-weight: 500; line-height: 1.3; }
-.b-kpi b span { font-size: 16px; font-weight: 400; opacity: .7; }
+.b-kpi b span:not(.count) { font-size: 16px; font-weight: 400; opacity: .7; }
 .b-kpi small { font-size: 13px; color: var(--muted); }
 
 /* เส้นทางของแต่ละกลุ่ม */
@@ -213,6 +213,17 @@
 .bs-timer b.over { color: var(--red); }
 .bs-timer b.soon { color: var(--amber); }
 .bs-timer .b-track { margin-top: 8px; height: 8px; }
+.bs-timer { position: relative; }
+/* นาทีสุดท้าย: ตัวเลขเต้นทุกวินาที (10 วิสุดท้ายเต้นเร็ว + เป็นสีแดง) ผึ้งมุมขวาส่ายรีบ ๆ */
+.bs-timer.is-soon { background: #fff4dc; }
+.bs-timer b.soon { animation: tick 1s var(--ease) infinite; transform-origin: left center; width: max-content; }
+.bs-timer b.final { color: var(--red); animation-duration: .5s; }
+@keyframes tick { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.07); } 30% { transform: scale(1); } }
+.bs-hurry { position: absolute; right: 14px; top: 10px; animation: hurry .45s ease-in-out infinite alternate; }
+@keyframes hurry { from { transform: translateX(-3px) rotate(-8deg); } to { transform: translateX(3px) rotate(8deg); } }
+.bs-soon-msg { margin: 10px 0 0; font-size: 17px; font-weight: 600; color: #8a4b00; animation: msg-in .35s var(--ease); }
+@keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .bs-timer b.soon, .bs-hurry, .bs-soon-msg { animation: none; } }
 .bee-st .wrap { padding-top: 18px; }
 .bee-st .card { background: var(--paper); border: 0; border-radius: var(--r-card); padding: 24px 22px; }
 .bee-st .card h2 { font-size: 23px; font-weight: 500; }
@@ -385,7 +396,8 @@
 .b-cell svg { display: block; }
 
 /* นักเรียนผ่าน → ช่องเด้งและเติมสี */
-.live .b-cell.pass { animation: cell-pass .5s var(--ease); }
+.live .b-cell.pass { animation: cell-pass .5s var(--ease), cell-glow 2.4s ease-out; }
+@keyframes cell-glow { 0%, 25% { box-shadow: 0 0 0 5px var(--honey); } 100% { box-shadow: 0 0 0 0 rgba(245, 183, 10, 0); } } /* taste-skill-ignore: วงแสงชั่วคราวตอนนักเรียนเพิ่งผ่าน ไม่ค้าง */
 @keyframes cell-pass { 0% { transform: scale(.82); } 55% { transform: scale(1.08); } 100% { transform: scale(1); } }
 /* เช็คอินใหม่ → ขอบกะพริบหนึ่งครั้ง */
 .live .b-cell.prog { animation: cell-in .6s var(--ease); }
@@ -972,3 +984,9 @@
   .bee-st .step, .bee-st .choice.on, .bee-st .gl-chip.on, .bee-st .pick .seg button.on, .bee-st .pick-names .name-btn, .bee-st .name-btn.chosen { animation: none !important; }
   .bee-st .choice:active, .bee-st .who .link:active { transform: none; }
 }
+
+/* หน้าครู: ตัวเลขที่เพิ่งเพิ่มขึ้นเด้งเป็นสีน้ำผึ้งครู่หนึ่ง */
+.count { display: inline-block; font-variant-numeric: tabular-nums; }
+.count.up { animation: count-up .7s var(--ease); }
+@keyframes count-up { 0% { transform: translateY(0); color: inherit; } 25% { transform: translateY(-3px) scale(1.08); color: var(--honey-2); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .count.up { animation: none; } }

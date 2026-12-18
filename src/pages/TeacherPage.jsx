@@ -8,7 +8,7 @@ import { sessionSummary, summaryText } from '../summary'
 import { stationTable, groupAtS1 } from '../table1'
 import { checkDb, REPAIR_FILE } from '../health'
 import { parseRoster, rosterReady } from '../roster'
-import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog } from '../bee.jsx'
+import { BeeLogo, Bee, Hex, StationHex, RoundMarks, Check, Digits, Skeleton, useToast, RotationMap, useDialog, CountUp } from '../bee.jsx'
 
 const stVars = (id) => ({ '--c': BEE[id].color, '--soft': BEE[id].soft, '--line-c': BEE[id].line })
 const fmtDur = (ms) => fmtClock(ms)
@@ -566,9 +566,9 @@ function DashView({ d, reload, toast, onRoster }) {
       )}
 
       <section className="b-kpis" aria-label="สรุป">
-        <div className="b-kpi hi"><div className="lbl">ผ่านแล้วทั้งห้อง</div><b className="mono">{totalPassed}<span>/{active.length * 3}</span></b><small>สถานี</small></div>
-        <div className="b-kpi"><div className="lbl">เช็คอินรอบนี้</div><b className="mono">{checkedNow}<span>/{active.length}</span></b><small>คน</small></div>
-        <div className="b-kpi"><div className="lbl">ยังไม่เช็คอิน</div><b className="mono">{late.length}</b><small>{alertOn ? `คน · เกิน ${ALERT_AFTER_MIN} นาที` : `เตือนหลังเริ่มรอบ ${ALERT_AFTER_MIN} นาที`}</small></div>
+        <div className="b-kpi hi"><div className="lbl">ผ่านแล้วทั้งห้อง</div><b className="mono"><CountUp value={totalPassed} /><span>/{active.length * 3}</span></b><small>สถานี</small></div>
+        <div className="b-kpi"><div className="lbl">เช็คอินรอบนี้</div><b className="mono"><CountUp value={checkedNow} /><span>/{active.length}</span></b><small>คน</small></div>
+        <div className="b-kpi"><div className="lbl">ยังไม่เช็คอิน</div><b className="mono"><CountUp value={late.length} /></b><small>{alertOn ? `คน · เกิน ${ALERT_AFTER_MIN} นาที` : `เตือนหลังเริ่มรอบ ${ALERT_AFTER_MIN} นาที`}</small></div>
         <div className="b-kpi"><div className="lbl">Exit Ticket เฉลี่ย</div><b className="mono">{avg === null ? '–' : avg.toFixed(1)}<span>/{questions.length}</span></b><small>ส่งแล้ว {et.length} คน</small></div>
         <div className="b-kpi"><div className="lbl">รอบถัดไป</div><b className="mono">{running && round < 3 ? clockAt(endsAt) : '–'}</b><small>{running && round < 3 ? 'เริ่มอัตโนมัติ' : running ? 'รอบนี้รอบสุดท้าย' : 'ยังไม่เริ่ม'}</small></div>
       </section>
@@ -602,7 +602,7 @@ function DashView({ d, reload, toast, onRoster }) {
                 <div key={g} className="b-bar-row">
                   <span>กลุ่ม {g} <small className="mono muted">{list.length} คน</small></span>
                   <div className="b-bar"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
-                  <b className="mono" style={{ textAlign: 'right' }}>{pct}%</b>
+                  <b className="mono" style={{ textAlign: 'right' }}><CountUp value={pct} />%</b>
                 </div>
               )
             })}
