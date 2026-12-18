@@ -354,6 +354,7 @@ function StudentFlow({ ctx, station, stationId, student, reload, over, scanned, 
         <Done stationId={stationId} mine={mine} student={student} session={session} passedAll={passedAll} group={ctx.group} over={over} />
         {passedAll.length === 3 && <Recap ctx={ctx} reveal={firstTime(`src_recap_${session.id}_${student.id}`)} />}
         {stationId === 3 && <Solutions list={ctx.solutions} />}
+        {stationId === 1 && <BalSolutions list={ctx.balance_solutions} phet={station?.rules?.phet_url} />}
       </div>
     )
   }
@@ -389,6 +390,8 @@ function StudentFlow({ ctx, station, stationId, student, reload, over, scanned, 
         <CheckIn stationId={stationId} student={student} scanned={scanned} onScanUsed={onScanUsed} onDone={(r) => { setLocal(r); reload() }} />
       ) : station?.evidence_kind === 'exit_ticket' ? (
         <ExitTicket ctx={ctx} station={station} mine={mine} student={student} local={local} onDone={reload} />
+      ) : station?.evidence_kind === 'balance_check' ? (
+        <BalanceCheck ctx={ctx} station={station} mine={mine} student={student} local={local} onDone={reload} />
       ) : station?.evidence_kind === 'balance' ? (
         <BalanceEvidence station={station} student={student} local={local} onDone={reload} />
       ) : station?.evidence_kind === 'game' ? (
@@ -607,6 +610,255 @@ function BalanceEvidence({ station, student, local, onDone }) {
         <button className="btn primary block" disabled={busy || !ready}>{busy ? 'กำลังส่ง…' : 'ส่งหลักฐาน'}</button>
       </form>
     </>
+  )
+}
+
+// ---------- Station 1: ครูสอนด้วย PhET แล้วเช็กความเข้าใจจากตาชั่ง (supabase/migrate_balance_check.sql) ----------
+// เช็คอินแล้ว → หน้า "ฟังครู" (ไม่มีอะไรให้ทำ) → นักเรียนกด "ครูให้เริ่มทำแล้ว" → เช็กความเข้าใจ 4 ข้อ ตรวจที่ฐานข้อมูล
+const near = (a, b) => Math.abs(a - b) < 1e-9
+// เลขเศษส่วนสั้น ๆ สำหรับแสดงสมการระหว่างทำขั้นตอน (เช่น ÷3 ก่อน: x + 4/3 = 25/3)
+function frac(v) {
+  const sign = v < 0 ? '−' : ''
+  const a = Math.abs(v)
+  if (near(a, Math.round(a))) return sign + Math.round(a)
+  for (let d = 2; d <= 36; d++) if (near(a * d, Math.round(a * d))) return `${sign}${Math.round(a * d)}/${d}`
+  return sign + (Math.round(a * 100) / 100)
+}
+const showEq = ({ a, b, c }) => `${near(a, 1) ? '' : frac(a)}x${near(b, 0) ? '' : b > 0 ? ` + ${frac(b)}` : ` − ${frac(-b)}`} = ${frac(c)}`
+const applyOp = ({ a, b, c }, op) => {
+  const k = Number(op.slice(1))
+  return op[0] === '+' ? { a, b: b + k, c: c + k } : op[0] === '-' ? { a, b: b - k, c: c - k }
+    : op[0] === '*' ? { a: a * k, b: b * k, c: c * k } : { a: a / k, b: b / k, c: c / k }
+}
+const opText = (op) => `${{ '+': '+', '-': '−', '*': '×', '/': '÷' }[op[0]]}${op.slice(1)} ทั้งสองข้าง`
+
+// ตาชั่งแบบ Bee Math: กล่อง x สีน้ำผึ้ง ลูกตุ้มกลมบอกน้ำหนัก (แนวเดียวกับ PhET แต่วาดเอง)
+function BalanceFig({ fig, small }) {
+  let top = 92
+  const plate = (side, cx) => {
+    const items = [...Array.from({ length: side?.x || 0 }, () => ({ k: 'x', w: 24, h: 24 })), ...(side?.n ? [{ k: 'n', w: 36, h: 36, v: side.n }] : [])]
+    const rows = [[]]
+    let used = 0
+    items.forEach((it) => {
+      if (used + it.w > 112 && rows[rows.length - 1].length) { rows.push([]); used = 0 }
+      rows[rows.length - 1].push(it); used += it.w + 4
+    })
+    let base = 92
+    return rows.flatMap((row, ri) => {
+      const width = row.reduce((n, it) => n + it.w, 0) + (row.length - 1) * 4
+      let x = cx - width / 2
+      const rowH = Math.max(...row.map((it) => it.h))
+      const out = row.map((it, i) => {
+        const y = base - it.h, at = x
+        x += it.w + 4
+        top = Math.min(top, y)
+        return it.k === 'x'
+          ? <g key={`${ri}-${i}`}><rect className="bf-x" x={at} y={y} width={it.w} height={it.h} rx="4" /><text className="bf-xt" x={at + it.w / 2} y={y + it.h / 2 + 1}>x</text></g>
+          : <g key={`${ri}-${i}`}><circle className="bf-n" cx={at + it.w / 2} cy={y + it.h / 2} r={it.w / 2} /><text className="bf-nt" x={at + it.w / 2} y={y + it.h / 2 + 1}>{it.v}</text></g>
+      })
+      base -= rowH + 3
+      return out
+    })
+  }
+  const left = plate(fig?.l, 78), right = plate(fig?.r, 242)
+  const vy = Math.max(0, Math.floor(top) - 6)
+  const say = (s) => [s?.x ? `กล่อง x ${s.x} กล่อง` : '', s?.n ? `ลูกตุ้ม ${s.n}` : ''].filter(Boolean).join(' กับ ') || 'ว่าง'
+  return (
+    <svg className={'bal-fig' + (small ? ' small' : '')} viewBox={`0 ${vy} 320 ${140 - vy}`} role="img"
+      aria-label={`ตาชั่งสมดุล จานซ้าย: ${say(fig?.l)} · จานขวา: ${say(fig?.r)}`}>
+      {left}
+      {right}
+      <rect className="bf-plate" x="18" y="92" width="120" height="7" rx="3.5" />
+      <rect className="bf-plate" x="182" y="92" width="120" height="7" rx="3.5" />
+      <rect className="bf-beam" x="74" y="99" width="8" height="12" /><rect className="bf-beam" x="238" y="99" width="8" height="12" />
+      <rect className="bf-beam" x="40" y="108" width="240" height="8" rx="4" />
+      <path className="bf-beam" d="M160 112 L142 134 H178 Z" />
+      <rect className="bf-beam" x="118" y="132" width="84" height="6" rx="3" />
+    </svg>
+  )
+}
+
+// ข้อ 3: แตะปุ่มขั้นตอนทีละขั้น เห็นสมการหลังทำกับทั้งสองข้าง (เหมือนกดใน PhET)
+function StepsPick({ q, value, onChange }) {
+  const ops = value || []
+  const states = ops.reduce((acc, op) => [...acc, applyOp(acc[acc.length - 1], op)], [q.eq])
+  const end = states[states.length - 1]
+  const solved = near(end.a, 1) && near(end.b, 0)
+  return (
+    <div className="bal-steps">
+      <ol className="bal-chain" aria-live="polite">
+        <li><b className="mono-eq">{showEq(q.eq)}</b></li>
+        {ops.map((op, i) => (
+          <li key={i}><span className="bal-op">{opText(op)}</span><b className="mono-eq">{showEq(states[i + 1])}</b></li>
+        ))}
+      </ol>
+      {solved && <p className="eq-msg ok"><Check size={16} /> เหลือ x ตัวเดียวแล้ว</p>}
+      <div className="gl-chips bal-ops">
+        {q.ops.map((op) => (
+          <button key={op} type="button" className="gl-chip" disabled={solved || ops.length >= 6} onClick={() => onChange([...ops, op])}>{opText(op)}</button>
+        ))}
+      </div>
+      {ops.length > 0 && (
+        <div className="bal-undo">
+          <button type="button" className="link" onClick={() => onChange(ops.slice(0, -1))}>ย้อนขั้นล่าสุด</button>
+          <button type="button" className="link" onClick={() => onChange([])}>เริ่มใหม่</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const EMPTY_BC = { ans: {}, unsure: '' }
+function BalanceCheck({ ctx, station, mine, student, local, onDone }) {
+  const qs = ctx.balance || []
+  const need = Math.min(qs.length || 4, station?.rules?.min_correct ?? 3)
+  const phet = station?.rules?.phet_url
+  const [go, setGo] = useLocal(`src_balgo_${local.checkin_id}`, false)
+  const [saved, setSaved] = useLocal(`src_balc_${local.checkin_id}`, EMPTY_BC)
+  const d = { ...EMPTY_BC, ...(saved || {}) }
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [result, setResult] = useState(null)
+  const topRef = useRef(null)
+  const tried = mine?.details?.kind === 'bal_check'
+  const last = result || (tried && mine.status !== 'passed'
+    ? { score: mine.score, max_score: mine.max_score, attempts: mine.details.attempts, wrong: (mine.details.wrong || []).map((label) => ({ label, hint: qs.find((q) => q.label === label)?.hint })) }
+    : null)
+  const wrongSet = new Set((last?.wrong || []).map((w) => w.label))
+  const setAns = (id, v) => { setErr(''); setSaved({ ...d, ans: { ...d.ans, [id]: v } }) }
+  const answered = (q) => q.kind === 'steps' ? (d.ans[q.id] || []).length > 0 : d.ans[q.id] !== undefined
+  const done = qs.filter(answered).length
+  const ready = qs.length > 0 && done === qs.length && !!d.unsure
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!ready) return
+    setBusy(true); setErr('')
+    const p_answers = Object.fromEntries(qs.map((q) => [q.id, d.ans[q.id]]))
+    const { data, error } = await api.rpc('student_submit_balance_check', {
+      p_checkin_id: local.checkin_id, p_student_id: student.id, p_code: local.code, p_answers, p_unsure: d.unsure,
+    })
+    setBusy(false)
+    if (error) return setErr(errMsg(error))
+    if (data?.status === 'passed') { setSaved(null); buzz(30); onDone(); return }
+    setResult(data); buzz([60, 40, 60])
+    requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    onDone()
+  }
+
+  if (!go && !tried) {
+    return (
+      <section className="card bal-listen step">
+        <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
+        <div className="bal-listen-bee"><Bee mood="wait" size={96} /></div>
+        <h2>วางโทรศัพท์ไว้ก่อน ฟังครูนะ</h2>
+        <p className="muted">ที่สถานีนี้ครูจะสอนเรื่องสมการตัวแปรเดียวกับบาร์โมเดล โดยใช้ตาชั่งใน PhET</p>
+        <ol className="bal-plan">
+          <li><b>ครูบรรยาย</b><span>สมการเหมือนตาชั่งที่สมดุล สองข้างหนักเท่ากัน</span></li>
+          <li><b>ครูสาธิตด้วย PhET</b><span>ทำอะไรกับข้างหนึ่ง ต้องทำแบบเดียวกันกับอีกข้าง</span></li>
+          <li><b>ดูตัวอย่างด้วยกัน</b><span>แก้สมการทีละขั้น แล้วเทียบกับบาร์โมเดล</span></li>
+          <li><b>เช็กความเข้าใจ {qs.length || 4} ข้อ</b><span>ทำเมื่อครูบอก ถูก {need} ข้อขึ้นไปจึงผ่าน</span></li>
+        </ol>
+        <button type="button" className="btn primary block" onClick={() => { setGo(true); window.scrollTo(0, 0) }}>ครูให้เริ่มทำแล้ว</button>
+        {phet && <a className="btn block bal-phet" href={phet} target="_blank" rel="noopener noreferrer">เปิด PhET Equality Explorer</a>}
+      </section>
+    )
+  }
+
+  return (
+    <form className="card game-form exit-form bal-form step" onSubmit={submit} ref={topRef}>
+      <p className="ok-chip"><Check size={14} />เช็คอินแล้ว</p>
+      <h2>เช็กความเข้าใจ</h2>
+      <p className="muted exit-sub">จากที่ครูสอนกับตาชั่งใน PhET โจทย์ของแต่ละคนไม่ซ้ำกัน ถูก {need} จาก {qs.length} ข้อขึ้นไปจึงผ่าน ยังไม่ผ่านแก้แล้วส่งใหม่ได้</p>
+      {!tried && <button type="button" className="link bal-back" onClick={() => setGo(false)}>ครูยังไม่ให้ทำ กลับไปฟังครู</button>}
+
+      {last && (
+        <div className={'exit-retry' + (result ? ' play' : '')} role="status" key={last.attempts} style={{ '--n': qs.length }}>
+          <Bee mood="confused" size={64} className="exit-bee" />
+          <b>ได้ {last.score}/{last.max_score} ยังไม่ผ่าน{last.attempts > 1 ? ` (ส่งครั้งที่ ${last.attempts})` : ''}</b>
+          <ol className="et-marks" aria-hidden="true">
+            {qs.map((q, i) => {
+              const bad = wrongSet.has(q.label)
+              return (
+                <li key={q.id} className={bad ? 'bad' : 'good'} style={{ '--i': i }}>
+                  <span>{bad ? <svg width="14" height="14" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg> : <Check size={16} />}</span>
+                  <small>ข้อ {q.label}</small>
+                </li>
+              )
+            })}
+          </ol>
+          <span className="et-after">แก้ข้อที่มีป้ายสีแดง แล้วส่งใหม่ได้เลย</span>
+          <ul className="et-after">
+            {last.wrong.map((w) => <li key={w.label}><b>ข้อ {w.label}</b> {w.hint ? `ลองดู ${w.hint}` : ''}</li>)}
+          </ul>
+        </div>
+      )}
+
+      {qs.map((q) => (
+        <fieldset key={q.id} className={'gq' + (wrongSet.has(q.label) ? ' redo' : '')}>
+          <legend><span className="gq-n">{q.label}</span><span>{q.question}</span></legend>
+          {wrongSet.has(q.label) && <p className="redo-tag">ข้อนี้ยังไม่ถูก</p>}
+          {q.figure && <BalanceFig fig={q.figure} />}
+          {q.kind === 'steps' ? (
+            <StepsPick q={q} value={d.ans[q.id]} onChange={(v) => setAns(q.id, v)} />
+          ) : (
+            (q.choices || []).map((c, ci) => (
+              <label key={ci} className={'choice' + (c?.bar ? ' bar-choice' : '') + (d.ans[q.id] === ci ? ' on' : '')}>
+                <input type="radio" name={`b${q.id}`} checked={d.ans[q.id] === ci} onChange={() => setAns(q.id, ci)}
+                  aria-label={c?.bar ? `บาร์โมเดลแบบที่ ${ci + 1}` : undefined} />
+                {c?.bar ? <BarFigure fig={c.bar} small /> : <span className={/=/.test(c) ? 'mono-eq' : undefined}>{c}</span>}
+              </label>
+            ))
+          )}
+        </fieldset>
+      ))}
+
+      <fieldset className="gq">
+        <legend><span className="gq-n">5</span><span>เรื่องที่ฉันยังไม่มั่นใจ</span></legend>
+        <div className="gl-chips">
+          {BAL_UNSURE.map(([id, name]) => (
+            <label key={id} className={'gl-chip radio' + (d.unsure === id ? ' on' : '')}>
+              <input type="radio" name="bal-unsure" checked={d.unsure === id} onChange={() => { setErr(''); setSaved({ ...d, unsure: id }) }} />
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <ul className="g-criteria" aria-label="ความครบของคำตอบ">
+        <li className={qs.length && done === qs.length ? 'met' : ''}><Check size={14} />ตอบแล้ว {done}/{qs.length} ข้อ</li>
+        <li className={d.unsure ? 'met' : ''}><Check size={14} />เลือกเรื่องที่ยังไม่มั่นใจ (ข้อ 5)</li>
+      </ul>
+
+      {qs.length === 0 && <div className="alert warn">ยังไม่มีโจทย์ ให้แจ้งครู</div>}
+      {err && <div className="alert" role="alert">{err}</div>}
+      <button className="btn primary block" disabled={busy || !ready}>{busy ? 'กำลังตรวจ…' : last ? 'ส่งอีกครั้ง' : 'ส่งเช็กความเข้าใจ'}</button>
+    </form>
+  )
+}
+
+function BalSolutions({ list, phet }) {
+  if (!list?.length) return null
+  return (
+    <section className="card sol">
+      <h2>เฉลยทีละขั้น</h2>
+      <p className="muted">ทบทวนก่อนย้ายสถานี วิธีเดียวกับที่ครูสาธิตบนตาชั่ง</p>
+      <ol className="sol-list">
+        {list.map((s) => (
+          <li key={s.id}>
+            <div className="sol-head"><span className="gq-n">{s.label}</span><b className="mono-eq">{s.answer}</b></div>
+            {s.bar && <BarFigure fig={s.bar} small />}
+            {s.text && <p>{s.text}</p>}
+          </li>
+        ))}
+      </ol>
+      {phet && (
+        <>
+          <p className="muted bal-more">ยังมีเวลา? ลองด่าน Solve It! ระดับ 1–2 ใน PhET</p>
+          <a className="btn block" href={phet} target="_blank" rel="noopener noreferrer">เปิด PhET Equality Explorer</a>
+        </>
+      )}
+    </section>
   )
 }
 
@@ -1170,7 +1422,7 @@ function Done({ stationId, mine, student, session, passedAll, group, over }) {
 
 // สมุดผึ้งของฉัน: สิ่งที่ทำในแต่ละสถานี และเรื่องที่ยังไม่มั่นใจพร้อมที่ฝึกต่อ
 function Recap({ ctx, reveal = false }) {
-  const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions }), [ctx])
+  const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions, balance: ctx.balance }), [ctx])
   return (
     <section className={'card recap' + (reveal ? ' reveal' : '')}>
       <h2>สมุดผึ้งของฉัน</h2>
@@ -1215,7 +1467,7 @@ function NextList({ next }) {
 function FinishPage({ ctx, student, onNotMe }) {
   const session = ctx.session
   const ended = session.status === 'ended'
-  const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions }), [ctx])
+  const r = useMemo(() => myRecap({ checkins: ctx.my_checkins, questions: ctx.questions, balance: ctx.balance }), [ctx])
   const n = r.passed
   const all = n === 3
   // เรียงตามรอบที่กลุ่มนี้ไปจริง

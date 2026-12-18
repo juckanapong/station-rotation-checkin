@@ -16,7 +16,7 @@ import { checkDb } from '../src/health.js'
 const SQL = new URL('../supabase/', import.meta.url)
 const read = (f) => fs.readFileSync(new URL(f, SQL), 'utf8').replace(/create extension[^;]*;/gi, '')
 const MIGRATIONS = ['schema.sql', 'migrate_auto_advance.sql', 'migrate_fix_bugs.sql', 'migrate_game_station.sql',
-  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql', 'migrate_classrooms.sql', 'migrate_game_submit.sql', 'migrate_exit_story.sql']
+  'migrate_exit_ticket_bar.sql', 'migrate_game_link.sql', 'migrate_group_hive.sql', 'migrate_station1.sql', 'migrate_classrooms.sql', 'migrate_game_submit.sql', 'migrate_exit_story.sql', 'migrate_balance_check.sql']
 
 // สิ่งที่ Supabase มีให้อยู่แล้ว: role anon/authenticated, auth.jwt(), publication realtime
 async function newDb(files) {
@@ -51,7 +51,7 @@ const healthOf = async (db) => checkDb(rpcOf(db), {
 test('ติดตั้งใหม่ด้วย schema.sql ไฟล์เดียว ได้ฐานข้อมูลรุ่นล่าสุดครบ', async () => {
   const db = await newDb(['schema.sql'])
   const st = (await db.query(`select id, evidence_kind from stations order by id`)).rows.map((r) => r.evidence_kind)
-  assert.deepEqual(st, ['balance', 'game', 'exit_ticket'])
+  assert.deepEqual(st, ['balance_check', 'game', 'exit_ticket'])
   assert.deepEqual(await healthOf(db), { ok: true, issues: [] })
 })
 
@@ -97,7 +97,7 @@ const asTeacher = async (db) => {
 
 test('ฐานข้อมูลเดิม (ห้องเดียว) รัน migrate_classrooms แล้วข้อมูลย้ายเข้าห้องแรกครบ รันซ้ำได้', async () => {
   // ฐานข้อมูลรุ่นก่อนมีหลายห้อง (migrate_exit_story ต้องรันหลัง migrate_classrooms จึงยังไม่มีด้วย)
-  const db = await newDb(MIGRATIONS.filter((f) => f !== 'migrate_classrooms.sql' && f !== 'migrate_exit_story.sql'))
+  const db = await newDb(MIGRATIONS.filter((f) => !['migrate_classrooms.sql', 'migrate_exit_story.sql', 'migrate_balance_check.sql'].includes(f)))
   const q = async (s, p) => (await db.query(s, p)).rows
   const before = await healthOf(db)
   assert.ok(before.issues.some((m) => /หลายห้องเรียน/.test(m)), 'หน้าครูควรเตือนว่ายังไม่รองรับหลายห้อง')
@@ -109,7 +109,7 @@ test('ฐานข้อมูลเดิม (ห้องเดียว) ร�
   const nStudents = (await q(`select count(*)::int n from students`))[0].n
 
   await db.exec(read('migrate_classrooms.sql')); await db.exec(read('migrate_classrooms.sql'))
-  await db.exec(read('migrate_exit_story.sql'))
+  await db.exec(read('migrate_exit_story.sql')); await db.exec(read('migrate_balance_check.sql'))
   const rooms = await q(`select id, name from classrooms`)
   assert.equal(rooms.length, 1); assert.equal(rooms[0].name, 'ห้องเรียนของฉัน')
   assert.equal((await q(`select count(*)::int n from students where classroom_id = $1`, [rooms[0].id]))[0].n, nStudents)
@@ -286,18 +286,46 @@ test(`คาบเรียนเต็ม 3 รอบ 6 คน${hasGame ? ' (�
   async function doStation(name, st, code, how = 'ok') {
     const s = S[name]; const cid = (await checkIn(name, st, code)).checkin_id
     if (st === 1) {
+      // ชุดโจทย์ของนักเรียนคนนี้ (หน้าเว็บไม่ได้คำตอบ) แล้วหาเฉลยจากตารางเพื่อตอบ
+      const ctx = await one(`select student_context($1) r`, [s.id])
+      assert.equal(ctx.balance.length, 4)
+      assert.ok(ctx.balance.every((x) => !('correct_index' in x) && !('answer' in x)), 'ห้ามส่งเฉลยไปหน้านักเรียน')
+      assert.equal(ctx.balance_solutions, null)
+      const key = Object.fromEntries((await q(`select id, correct_index, solution from balance_questions where id = any($1)`, [ctx.balance.map((x) => x.id)])).map((r) => [r.id, r]))
+      const ans = (wrong = []) => Object.fromEntries(ctx.balance.map((x) => {
+        const k = key[x.id], bad = wrong.includes(x.label)
+        if (x.kind === 'steps') return [x.id, bad ? [...k.solution.steps].reverse() : k.solution.steps]
+        return [x.id, bad ? (k.correct_index + 1) % x.choices.length : k.correct_index]
+      }))
+      const submit = (a, u = 'none') => one(`select student_submit_balance_check($1,$2,$3,$4,$5) r`, [cid, s.id, code, a, u])
       if (!s1checked) {
         s1checked = true
-        await fails(`select student_submit_evidence($1,$2,$3,'ข้อความอิสระ',null)`, [cid, s.id, code], /สมการจากตาชั่ง/)
-        await fails(`select student_submit_balance($1,$2,$3,'x = 4','4','เอา 3 ออกทั้งสองข้าง','same')`, [cid, s.id, code], /ไม่ใช่แค่ x = คำตอบ/)
-        await fails(`select student_submit_balance($1,$2,$3,'2x + 3 = 11','5','เอา 3 ออกทั้งสองข้าง','same')`, [cid, s.id, code], /ยังไม่สมดุล/)
-        await fails(`select student_submit_balance($1,$2,$3,'2x + 3 = 11','4','','same')`, [cid, s.id, code], /ทำอะไรกับตาชั่ง/)
-        await fails(`select student_submit_balance($1,$2,$3,'2x + 3 = 11','4','เอา 3 ออกทั้งสองข้าง','zzz')`, [cid, s.id, code], /ยังไม่มั่นใจ/)
-        await fails(`select student_submit_balance($1,$2,$3,'2x+3=11; drop table students','4','เอา 3 ออก','same')`, [cid, s.id, code], /อ่านสมการไม่ได้/)
-        assert.equal((await q(`select status from checkins where id=$1`, [cid]))[0].status, 'in_progress')
+        await fails(`select student_submit_evidence($1,$2,$3,'ข้อความอิสระ',null)`, [cid, s.id, code], /เช็กความเข้าใจ/)
+        await fails(`select student_submit_balance($1,$2,$3,'2x + 3 = 11','4','เอา 3 ออกทั้งสองข้าง','same')`, [cid, s.id, code], /ไม่ได้ใช้แบบฟอร์มตาชั่ง/)
+        await fails(`select student_submit_balance_check($1,$2,$3,$4,'zzz')`, [cid, s.id, code, ans()], /ยังไม่มั่นใจ/)
+        const part = ans(); delete part[ctx.balance[0].id]
+        await fails(`select student_submit_balance_check($1,$2,$3,$4,'none')`, [cid, s.id, code, part], /ตอบไม่ครบ/)
+        const st3 = ctx.balance.find((x) => x.kind === 'steps')
+        await fails(`select student_submit_balance_check($1,$2,$3,$4,'none')`, [cid, s.id, code, { ...ans(), [st3.id]: ['drop'] }], /ขั้นตอนข้อ/)
+        await fails(`select student_submit_balance_check($1,$2,$3,$4,'none')`, [cid, s.id, code, { ...ans(), [ctx.balance[0].id]: 9 }], /ไม่ถูกต้อง/)
+        await fails(`select student_submit_balance_check($1,$2,$3,$4,'none')`, [cid, '-1', code, ans()])
+        // ผิด 2 ข้อ (ข้อ 2 และขั้นตอนข้อ 3 สลับลำดับ) ยังไม่ผ่าน ได้ข้อที่ผิดพร้อมคำใบ้
+        const r1 = await submit(ans(['2', '3']), 'order')
+        assert.equal(r1.status, 'in_progress'); assert.equal(r1.score, 2); assert.equal(r1.need, 3)
+        assert.deepEqual(r1.wrong.map((w) => w.label), ['2', '3']); assert.ok(r1.wrong.every((w) => w.hint))
+        const row = (await q(`select details from checkins where id=$1`, [cid]))[0].details
+        assert.deepEqual(row.items, { 1: true, 2: false, 3: false, 4: true }); assert.equal(row.kind, 'bal_check')
+        // ผิดข้อเดียว ผ่าน (ถูก 3 จาก 4)
+        const r2 = await submit(ans(['4']), 'bar')
+        assert.equal(r2.status, 'passed'); assert.equal(r2.attempts, 2)
+        await fails(`select student_submit_balance_check($1,$2,$3,$4,'none')`, [cid, s.id, code, ans()], /ผ่านเช็กความเข้าใจไปแล้ว/)
+        const after = await one(`select student_context($1) r`, [s.id])
+        assert.equal(after.balance_solutions.length, 4, 'ผ่านแล้วเห็นเฉลย')
+        assert.deepEqual(after.balance.map((x) => x.id), ctx.balance.map((x) => x.id), 'โจทย์ชุดเดิมทุกครั้งที่โหลด')
+      } else {
+        const r = await submit(ans(), ['มายด์', 'ใบเตย', 'ภูมิ'].includes(name) ? 'same' : 'none')
+        assert.equal(r.status, 'passed'); assert.equal(r.score, 4)
       }
-      await q(`select student_submit_balance($1,$2,$3,'2(x + 3) = 14','4','เอา 6 ออกทั้งสองข้าง แล้วแบ่งเป็น 2 ส่วน',$4)`,
-        [cid, s.id, code, ['มายด์', 'ใบเตย', 'ภูมิ'].includes(name) ? 'same' : 'none'])
     }
     if (st === 2) {
       const { token } = await one(`select student_game_link($1,$2,$3) r`, [cid, s.id, code])
@@ -370,7 +398,8 @@ test(`คาบเรียนเต็ม 3 รอบ 6 คน${hasGame ? ' (�
     const g = groupAtS1(s.current_round, s.status === 'running')
     assert.equal(g, 1)
     const tb = stationTable({ students: await q(`select * from students`), checkins: await q(`select * from checkins where session_id=$1`, [sid]), group: g })
-    assert.equal(tb.passed, 2); assert.equal(tb.equations.length, 1); assert.equal(tb.prompts[0].id, 'same')
+    assert.equal(tb.passed, 2); assert.equal(tb.sent, 2); assert.equal(tb.prompts[0].id, 'bar')
+    assert.deepEqual(tb.items.map((it) => it.wrong.map((s) => s.name)), [[], [], [], ['มายด์']])
 
     await doStation('ใบเตย', 2, C[2])
     const g2 = (await statusOf('ใบเตย', 2)).details

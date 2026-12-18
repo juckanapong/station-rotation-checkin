@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase, errMsg, advanceIfDue } from '../supabase'
-import { BEE, modeTh, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE_ALL, BAR_UNSURE_NAME, BAL_UNSURE, BAL_UNSURE_NAME, etSlots } from '../config'
+import { BEE, modeTh, expectedStation, roundFor, fmtClock, fmtTime, ALERT_AFTER_MIN, UNSURE, UNSURE_NAME, GAME_LESSON_NAME, BAR_UNSURE_ALL, BAR_UNSURE_NAME, BAL_UNSURE, BAL_UNSURE_NAME, BAL_TOPIC, etSlots } from '../config'
 import { useNow, useLocal } from '../hooks'
 import { teacherNeeds } from '../needs'
-import { sessionSummary, summaryText } from '../summary'
+import { sessionSummary, summaryText, balPerItem } from '../summary'
 import { stationTable, groupAtS1 } from '../table1'
 import { checkDb, REPAIR_FILE } from '../health'
 import { parseRoster, rosterReady } from '../roster'
@@ -405,7 +405,9 @@ function DashView({ d, reload, toast, onRoster }) {
   })
 
   // Station 1 (ตาชั่ง): เรื่องที่ยังไม่มั่นใจ
-  const bals = checkins.filter((c) => c.details?.kind === 'balance')
+  const bals = checkins.filter((c) => c.details?.kind === 'balance' || c.details?.kind === 'bal_check')
+  const balQ = balPerItem(checkins)
+  const balChecks = checkins.filter((c) => c.details?.kind === 'bal_check')
   const balCount = BAL_UNSURE.map(([id, name]) => ({ id, name, n: bals.filter((c) => c.details.unsure === id).length }))
 
   // Station 2 (เกม): เรื่องที่ยังไม่มั่นใจ และคะแนนผึ้งเร่งรีบ
@@ -640,6 +642,23 @@ function DashView({ d, reload, toast, onRoster }) {
             )}
           </div>
 
+          {balChecks.length > 0 && (
+            <div className="panel">
+              <h2>S1 เช็กความเข้าใจ</h2>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '4px 0 16px' }}>
+                <span className="mono b-big">{balChecks.filter((c) => c.status === 'passed').length}</span>
+                <span className="muted small">/ {balChecks.length} คนผ่านแล้ว (ถูก 3 จาก 4 ข้อ)</span>
+              </div>
+              {balQ.map((p) => (
+                <div key={p.label} className="b-q">
+                  <div className="b-q-top"><span>ข้อ {p.label} · {p.topic}</span><b className="mono">{p.pct ?? '–'}%</b></div>
+                  <div className="b-bar green"><i style={{ transform: `scaleX(${(p.pct || 0) / 100})` }} /></div>
+                </div>
+              ))}
+              <p className="muted small" style={{ margin: '4px 0 0' }}>ผลส่งครั้งล่าสุดของแต่ละคน ข้อไหนต่ำ สาธิตจอนั้นใน PhET ซ้ำให้กลุ่มถัดไป</p>
+            </div>
+          )}
+
           <ReviewPanel rows={reviewRows} sent={[bals.length, games.length, exits.length]} timedAvg={timedAvg} timedN={timedList.length} notYet={notYet} retried={retried} />
         </div>
       </section>
@@ -782,6 +801,21 @@ function Detail({ detail, session, checkin, answers, questions, onClose, reload,
               <>
                 <dt>สมการจากตาชั่ง</dt><dd className="mono">{checkin.details.equation} ได้ x = {checkin.details.x} <Check size={14} /></dd>
                 <dt>สิ่งที่ทำ</dt><dd className="ev">{checkin.details.steps || '-'}</dd>
+                <dt>ยังไม่มั่นใจ</dt><dd>{BAL_UNSURE_NAME[checkin.details.unsure] || '-'}</dd>
+              </>
+            ) : checkin.details?.kind === 'bal_check' ? (
+              <>
+                <dt>เช็กความเข้าใจ</dt><dd>{checkin.score}/{checkin.max_score}{checkin.status !== 'passed' && ` (ต้องถูก ${checkin.details.need} ข้อ)`}</dd>
+                <dt>ส่งแล้ว</dt><dd>{checkin.details.attempts || 1} ครั้ง</dd>
+                <dt>รายข้อ</dt><dd>
+                  <ul className="bal-items">
+                    {Object.entries(BAL_TOPIC).map(([label, topic]) => {
+                      const ok = checkin.details.items?.[label]
+                      return <li key={label} className={ok ? 'ok' : 'no'}>{ok ? <Check size={14} /> : <svg className="bal-no" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>} ข้อ {label} {topic}<span className="sr-only">{ok ? ' ถูก' : ' ยังผิด'}</span></li>
+                    })}
+                  </ul>
+                </dd>
+                {checkin.details.steps && <><dt>ขั้นที่เลือก (ข้อ 3)</dt><dd className="mono">{checkin.details.steps}</dd></>}
                 <dt>ยังไม่มั่นใจ</dt><dd>{BAL_UNSURE_NAME[checkin.details.unsure] || '-'}</dd>
               </>
             ) : checkin.details?.kind === 'exit' ? (
@@ -1146,6 +1180,7 @@ function TableView({ d, reload, toast }) {
                   <span className="b-sum-who"><span className="mono muted">{r.student.number}</span> {r.student.name}</span>
                   <span className={'b-sum-tag ' + (r.state === 'none' ? 'none' : '')}>{ROW_STATE[r.state]}</span>
                   {r.bal && <span className="b-t1-eq mono">{r.bal.equation} <small>x = {r.bal.x}</small></span>}
+                  {r.chk && <span className="b-t1-eq">เช็กความเข้าใจ {r.checkin.score}/{r.checkin.max_score}{r.chk.wrong?.length ? ` · พลาดข้อ ${r.chk.wrong.join(', ')}` : ''}</span>}
                   {r.evidence && <span className="b-t1-eq">{r.evidence}</span>}
                 </button>
               </li>
@@ -1170,7 +1205,27 @@ function TableView({ d, reload, toast }) {
         </section>
       </div>
 
-      <section className="panel">
+      {(t.sent > 0 || t.equations.length === 0) && (
+        <section className="panel">
+          <div className="b-panel-head"><h2>ข้อที่กลุ่มยังพลาด</h2><span className="lbl">เช็กความเข้าใจ 4 ข้อ ผลส่งครั้งล่าสุด</span></div>
+          {t.sent === 0 ? <p className="muted">ยังไม่มีใครในกลุ่มนี้ส่งเช็กความเข้าใจ</p> : (
+            <ul className="b-sum-list">
+              {t.items.map((it) => (
+                <li key={it.label} className="b-sum-topic">
+                  <span className={'b-sum-n mono' + (it.wrong.length ? '' : ' zero')}>{it.wrong.length}</span>
+                  <span className="b-sum-txt">
+                    <b>ข้อ {it.label} {it.topic}</b>
+                    <small>{it.wrong.length ? `ยังพลาด: ${it.wrong.map((s) => s.name).join(', ')}` : `ถูกทุกคนที่ส่ง (${it.n} คน)`}</small>
+                    {it.wrong.length > 0 && <span>{it.demo}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {t.equations.length > 0 && <section className="panel">
         <div className="b-panel-head"><h2>สมการที่กลุ่มเขียน</h2><span className="lbl">ชวนเทียบกัน: ตาชั่งเดียวกันเขียนได้หลายแบบไหม</span></div>
         {t.equations.length > 1 && (
           <p className="b-sum-note">
@@ -1190,7 +1245,7 @@ function TableView({ d, reload, toast }) {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
 
       {detail && (
         <Detail detail={detail} session={session} checkin={byKey[`${detail.student.id}-1`]}
@@ -1331,6 +1386,17 @@ function SummaryView({ d, toast }) {
               <div className={'b-bar' + (p.pct >= 70 ? ' green' : '')}><i style={{ transform: `scaleX(${(p.pct || 0) / 100})` }} /></div>
             </div>
           ))}
+          {sum.balQ.some((p) => p.n) && (
+            <>
+              <h3 className="b-sum-sub">S1 เช็กความเข้าใจจากตาชั่ง</h3>
+              {sum.balQ.map((p) => (
+                <div key={p.label} className="b-q">
+                  <div className="b-q-top"><span><b>ข้อ {p.label}</b> {p.topic}</span><b className="mono">{p.pct ?? '–'}%</b></div>
+                  <div className={'b-bar' + (p.pct >= 70 ? ' green' : '')}><i style={{ transform: `scaleX(${(p.pct || 0) / 100})` }} /></div>
+                </div>
+              ))}
+            </>
+          )}
         </section>
         <section className="panel">
           <div className="b-panel-head"><h2>เวลาเฉลี่ยต่อสถานี</h2><span className="lbl">นับจากเช็คอินถึงผ่าน</span></div>

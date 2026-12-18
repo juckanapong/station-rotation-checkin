@@ -5,12 +5,12 @@
 
 alter table public.stations drop constraint if exists stations_evidence_kind_check;
 alter table public.stations add constraint stations_evidence_kind_check
-  check (evidence_kind in ('text', 'score', 'exit_ticket', 'game', 'balance'));
+  check (evidence_kind in ('text', 'score', 'exit_ticket', 'game', 'balance', 'balance_check'));
 
 update public.stations
    set evidence_kind = 'balance',
        evidence_prompt = 'จากตาชั่งใน PhET เขียนสมการที่ได้ หาค่า x ที่ทำให้ตาชั่งสมดุล และบอกว่าทำอะไรกับตาชั่งทั้งสองข้าง'
- where id = 1;
+ where id = 1 and evidence_kind <> 'balance_check'; -- ไม่ย้อนกลับถ้าเปลี่ยนเป็นเช็กความเข้าใจแล้ว
 
 create or replace function public.student_submit_balance(
   p_checkin_id bigint, p_student_id bigint, p_code text,

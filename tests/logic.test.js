@@ -8,6 +8,7 @@ import { beeLine } from '../src/commentary.js'
 import { stationTable, groupAtS1 } from '../src/table1.js'
 import { expectedStation, roundFor } from '../src/config.js'
 import { checkDb } from '../src/health.js'
+import { balPerItem } from '../src/summary.js'
 
 test('ลำดับหมุนเวียน: ทุกกลุ่มได้ครบ 3 สถานี และแต่ละรอบไม่ชนกัน', () => {
   for (const g of [1, 2, 3]) assert.deepEqual([1, 2, 3].map((r) => expectedStation(g, r)).sort(), [1, 2, 3])
@@ -77,6 +78,31 @@ test('สมุดผึ้ง: สรุปงานแต่ละสถาน
   // ข้อ 2 ใช้หน้าเดียวกับเรื่องที่ไม่มั่นใจ (ตัดส่วนที่เท่ากัน) จึงไม่ขึ้นซ้ำ
   assert.deepEqual(r.next.map((n) => n.st), [1, 3, 3])
   assert.equal(r.next.filter((n) => /หน้า 18/.test(n.todo)).length, 1)
+})
+
+test('Station 1 เช็กความเข้าใจ: สมุดผึ้งบอกข้อที่ยังพลาดและจอใน PhET · ครูเห็นรายข้อ', () => {
+  const chk = (items, unsure) => ({ kind: 'bal_check', attempts: 1, unsure, items, wrong: Object.keys(items).filter((k) => !items[k]), need: 3 })
+  const r = myRecap({
+    questions: [], balance: [{ label: '2', hint: 'ลองดูหน้า Operations ใน PhET' }],
+    checkins: [{ station_id: 1, status: 'in_progress', score: 2, max_score: 4, details: chk({ 1: true, 2: false, 3: false, 4: true }, 'bar') }],
+  })
+  assert.equal(r.rows[0].line, 'เช็กความเข้าใจ 2/4 ยังไม่ผ่าน')
+  assert.deepEqual(r.next.map((n) => n.topic), ['ตาชั่งกับบาร์โมเดล', 'ข้อ 2 ทำเหมือนกันทั้งสองข้าง', 'ข้อ 3 แก้สมการทีละขั้น'])
+  assert.equal(r.next[1].todo, 'ลองดูหน้า Operations ใน PhET')
+  const ok = myRecap({ questions: [], checkins: [{ station_id: 1, status: 'passed', score: 4, max_score: 4, details: chk({ 1: true, 2: true, 3: true, 4: true }, 'none') }] })
+  assert.equal(ok.rows[0].line, 'เช็กความเข้าใจ 4/4'); assert.equal(ok.next.length, 0)
+
+  const per = balPerItem([
+    { student_id: 1, details: chk({ 1: true, 2: false, 3: true, 4: true }) },
+    { student_id: 2, details: chk({ 1: true, 2: false, 3: false, 4: true }) },
+    { student_id: 3, details: { kind: 'balance', unsure: 'same' } },
+  ])
+  assert.deepEqual(per.map((p) => p.pct), [100, 0, 50, 100])
+  assert.deepEqual(per[1].wrong, [1, 2])
+  const t = stationTable({ group: 1, students: [{ id: 1, number: 1, name: 'ก', group_no: 1, active: true }],
+    checkins: [{ student_id: 1, station_id: 1, status: 'passed', score: 3, max_score: 4, details: chk({ 1: true, 2: true, 3: false, 4: true }, 'order') }] })
+  assert.equal(t.rows[0].state, 'passed'); assert.equal(t.sent, 1)
+  assert.deepEqual(t.items[2].wrong.map((x) => x.name), ['ก']); assert.equal(t.prompts[0].id, 'order')
 })
 
 test('น้องผึ้งพากย์สด: เลือกเหตุการณ์ตามความสำคัญ และไม่ขึ้นชื่อคนที่ยังไม่เช็คอิน', () => {

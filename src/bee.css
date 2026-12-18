@@ -1262,3 +1262,47 @@
 .fin-sol[open] summary::before { transform: rotate(90deg); }
 .fin-foot { display: flex; justify-content: center; gap: 28px; margin: 4px 0 36px; }
 .fin-foot a, .fin-foot .link { min-height: 44px; display: inline-flex; align-items: center; font-size: 15px; }
+
+/* Station 1: ฟังครูก่อน แล้วเช็กความเข้าใจจากตาชั่ง */
+.bal-listen { text-align: center; }
+.bal-listen .ok-chip { margin: 0 auto 4px; }
+.bal-listen-bee { display: flex; justify-content: center; margin: 4px 0 6px; }
+.bal-listen h2 { margin-bottom: 6px; }
+.bal-plan { list-style: none; counter-reset: plan; margin: 18px 0 20px; padding: 0; display: grid; gap: 8px; text-align: left; }
+.bal-plan li { counter-increment: plan; display: grid; grid-template-columns: 32px 1fr; column-gap: 12px; align-items: start; padding: 12px 14px; border-radius: var(--r-inner); background: var(--soft); }
+.bal-plan li::before { content: counter(plan); grid-row: span 2; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #fff; font-family: var(--font-display); font-size: 16px; }
+.bal-plan b { font-weight: 600; }
+.bal-plan span { font-size: 15px; color: var(--ink-2); line-height: 1.45; }
+.bal-plan li:last-child { background: var(--honey-soft); }
+.bal-plan li:last-child::before { background: var(--honey-2); color: var(--ink); }
+.bal-phet { margin-top: 10px; }
+.bal-back { display: inline-flex; min-height: 44px; align-items: center; font-size: 15px; margin: -6px 0 4px; }
+.bal-fig { display: block; width: 100%; max-width: 360px; margin: 10px auto 12px; height: auto; }
+.bal-fig.small { max-width: 260px; }
+.bf-x { fill: var(--honey); stroke: var(--ink); stroke-width: 2; }
+.bf-xt { fill: var(--ink); font: 600 15px var(--font-body); text-anchor: middle; dominant-baseline: middle; }
+.bf-n { fill: #4a3e2a; }
+.bf-nt { fill: #fff; font: 600 14px var(--font-num, var(--font-body)); text-anchor: middle; dominant-baseline: middle; }
+.bf-plate { fill: var(--c); }
+.bf-beam { fill: #8a7a5c; }
+.bal-chain { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; }
+.bal-chain li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 12px; border-radius: var(--r-inner); background: var(--cream); }
+.bal-chain li:first-child { background: var(--soft); }
+.bal-chain .mono-eq { font-size: 18px; }
+.bal-op { font-size: 14px; font-weight: 600; color: var(--c); }
+.bal-ops .gl-chip { min-height: 44px; }
+.bal-ops .gl-chip:disabled { opacity: .45; }
+.bal-undo { display: flex; gap: 20px; margin-top: 6px; }
+.bal-undo .link { min-height: 44px; display: inline-flex; align-items: center; font-size: 15px; }
+.choice.bar-choice { align-items: center; }
+.choice.bar-choice .bar-fig { flex: 1; margin: 0; }
+.bal-more { margin-top: 14px; }
+
+/* ครู: รายข้อของ S1 ในหน้ารายละเอียด และหัวข้อย่อยในสรุปหลังคาบ */
+.bal-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.bal-items li { display: flex; align-items: center; gap: 6px; }
+.bal-items li.ok svg { color: var(--pass); }
+.bal-items .bal-no { color: var(--danger); flex: none; }
+.b-sum-sub { font-size: 15px; margin: 18px 0 10px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.b-sum-n.zero { background: var(--pass-bg); color: var(--pass-ink); }

@@ -63,6 +63,8 @@ export function teacherNeeds({ active, byKey, checkins, round, running, startMs,
         ? (noReports ? 'เกมยังไม่ส่งผลมาเลย อาจยังไม่ได้เปิดเกมจากปุ่มในหน้าสถานี'
           : `ผ่านบทเรียน ${lessons.length} บท${last ? ` ล่าสุด “${last}”` : ''}${d.timed != null ? ` · ผึ้งเร่งรีบ ${d.timed} ข้อ` : ''}`)
         : exp === 3 ? (d.kind === 'exit' ? `ส่งแล้ว 1 ครั้ง ได้ ${c.score ?? 0}/${c.max_score ?? '?'}` : 'ยังไม่ส่ง Exit Ticket')
+        : d.kind === 'bal_check' ? `เช็กความเข้าใจแล้ว ${d.attempts || 1} ครั้ง ได้ ${c.score ?? 0}/${c.max_score ?? '?'}`
+        : exp === 1 ? 'ยังไม่ส่งเช็กความเข้าใจ (อาจยังฟังครูอยู่)'
         : 'ยังไม่ส่งหลักฐาน'
       items.push({ ...base, kind: 'slow', level: 'help', stationId: exp, age: inFor,
         tag: `อยู่ S${exp} มา ${inFor} นาที`, title: `${s.name} กลุ่ม ${g} ยังไม่ผ่าน S${exp}`,
@@ -75,13 +77,13 @@ export function teacherNeeds({ active, byKey, checkins, round, running, startMs,
   const name = Object.fromEntries(active.map((s) => [s.id, s.name]))
   const topic = (kind, list, label, where) => list.forEach(([id, t]) => {
     if (id === 'none') return
-    const who = checkins.filter((c) => c.details?.kind === kind && c.details.unsure === id && name[c.student_id])
+    const who = checkins.filter((c) => [].concat(kind).includes(c.details?.kind) && c.details.unsure === id && name[c.student_id])
     if (who.length < need) return
     items.push({ kind: 'topic', level: 'info', stationId: where, age: who.length, badge: String(who.length),
       tag: `ทั้งห้อง · ${label}`, title: `${who.length} คนยังไม่มั่นใจ “${t}”`,
-      sub: who.map((c) => name[c.student_id]).join(', '), sig: String(who.length), id: `topic-${kind}-${id}` })
+      sub: who.map((c) => name[c.student_id]).join(', '), sig: String(who.length), id: `topic-${[].concat(kind)[0]}-${id}` })
   })
-  topic('balance', BAL_UNSURE, 'ตาชั่ง S1', 1)
+  topic(['balance', 'bal_check'], BAL_UNSURE, 'ตาชั่ง S1', 1)
   topic('game', UNSURE, 'เกม S2', 2)
   topic('exit', BAR_UNSURE_ALL, 'บาร์โมเดล S3', 3)
 
