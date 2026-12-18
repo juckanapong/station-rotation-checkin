@@ -6,18 +6,28 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY
 
 export const configured = Boolean(url && key)
 
+// Wi-Fi ห้องเรียนบางทีค้าง: ถ้าเซิร์ฟเวอร์ไม่ตอบใน 15 วินาที ให้ยกเลิก ปุ่มจะได้ไม่ค้าง "กำลังส่ง…" ตลอดไป
+const TIMEOUT_MS = 15000
+
 async function rpc(fn, args = {}) {
-  let res
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null
+  const timer = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null
+  let res, text
   try {
     res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(args),
+      signal: ctl?.signal,
     })
-  } catch {
-    return { data: null, error: { message: 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ ตรวจ Wi-Fi แล้วลองอีกครั้ง', code: 'network' } }
+    text = await res.text()
+  } catch (e) {
+    return e?.name === 'AbortError'
+      ? { data: null, error: { message: 'สัญญาณช้ามาก เซิร์ฟเวอร์ยังไม่ตอบ ลองกดอีกครั้ง', code: 'timeout' } }
+      : { data: null, error: { message: 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ ตรวจ Wi-Fi แล้วลองอีกครั้ง', code: 'network' } }
+  } finally {
+    if (timer) clearTimeout(timer)
   }
-  const text = await res.text().catch(() => '')
   let body = null
   try { body = text ? JSON.parse(text) : null } catch { body = null }
   if (!res.ok) {
@@ -43,6 +53,9 @@ export async function advanceIfDue(session, nowMs) {
   const { error } = await rpc('auto_advance')
   return !error
 }
+
+// error นี้เกิดจากสัญญาณ ไม่ใช่จากคำตอบผิด (คำตอบที่กรอกไว้ยังอยู่ กดส่งซ้ำได้)
+export const isNetErr = (e) => e?.code === 'network' || e?.code === 'timeout'
 
 // ดึงข้อความ error ที่อ่านได้จาก Supabase
 export function errMsg(e) {

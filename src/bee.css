@@ -841,3 +841,10 @@
 .b-preview .mono { display: inline-block; min-width: 26px; color: var(--muted); }
 .b-preview small { color: var(--muted); margin-left: 6px; }
 .b-side .panel code { white-space: nowrap; }
+
+/* แถบสัญญาณหลุดบนหน้านักเรียน: บอกให้สบายใจว่าคำตอบยังอยู่ แล้วเชื่อมต่อใหม่เอง */
+.bee .bs-offline { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.bee .bs-offline b { flex: 1 1 100%; }
+.bee .bs-offline span { flex: 1 1 auto; }
+.bee .bs-offline .btn.ghost { margin-left: auto; background: var(--honey); color: var(--ink); border-color: var(--honey); }
+.bee .bs-offline .btn.ghost:hover { background: var(--honey-hover); }

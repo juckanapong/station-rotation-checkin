@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
-import { api, errMsg, advanceIfDue } from '../api'
+import { api, errMsg, advanceIfDue, isNetErr } from '../api'
 import { THEME, BEE, expectedStation, fmtClock, GAME_URL, GAME_LESSONS, GAME_LESSON_NAME, UNSURE, BAR_UNSURE, BAL_UNSURE } from '../config'
 import { checkEquation, fmtNum } from '../equation'
 import { myRecap } from '../recap'
@@ -16,6 +16,7 @@ export default function StationPage() {
   const [ctx, setCtx] = useState(null)
   const [offset, setOffset] = useState(0) // server time − client time
   const [loadErr, setLoadErr] = useState('')
+  const [fails, setFails] = useState(0) // โหลดพลาดติดกันกี่ครั้ง (สัญญาณหลุด)
   const now = useNow()
   // สแกน QR ที่เปลี่ยนทุกรอบ (#/station/2?c=1234): จำรหัสไว้ของสถานีนี้ แล้วลบออกจากแถบที่อยู่ กันใช้ซ้ำรอบหน้า
   const [params, setParams] = useSearchParams()
@@ -28,24 +29,47 @@ export default function StationPage() {
   }, [params, setParams, stationId])
   const scanned = scan?.st === stationId ? scan.code : null
 
+  // กันโหลดซ้อนกันตอนเน็ตช้า (คำขอเก่ายังไม่กลับ ไม่ต้องยิงคำขอใหม่ทับ)
+  const inflight = useRef(false)
   const load = useCallback(async () => {
-    const get = () => api.rpc('student_context', { p_student_id: studentId })
-    let { data, error } = await get()
-    if (error) { setLoadErr(errMsg(error)); return }
-    // หมดเวลารอบแล้ว → ขอเปลี่ยนรอบ แล้วโหลดข้อมูลรอบใหม่
-    if (await advanceIfDue(data.session, new Date(data.server_now).getTime())) {
-      const r = await get()
-      if (!r.error) data = r.data
+    if (inflight.current) return
+    inflight.current = true
+    try {
+      const get = () => api.rpc('student_context', { p_student_id: studentId })
+      let { data, error } = await get()
+      if (error) {
+        setLoadErr(isNetErr(error) ? '' : errMsg(error))
+        setFails((n) => (isNetErr(error) ? n + 1 : 0))
+        return
+      }
+      // หมดเวลารอบแล้ว → ขอเปลี่ยนรอบ แล้วโหลดข้อมูลรอบใหม่
+      if (await advanceIfDue(data.session, new Date(data.server_now).getTime())) {
+        const r = await get()
+        if (!r.error) data = r.data
+      }
+      setLoadErr(''); setFails(0)
+      setOffset(new Date(data.server_now).getTime() - Date.now())
+      setCtx(data)
+    } finally {
+      inflight.current = false
     }
-    setLoadErr('')
-    setOffset(new Date(data.server_now).getTime() - Date.now())
-    setCtx(data)
   }, [studentId])
 
+  // โหลดทุก 5 วินาทีเฉพาะตอนหน้านี้เปิดอยู่ ซ่อนแท็บไปเล่นเกม/ล็อกจอ → พัก
+  // กลับมาที่หน้านี้ หรือ Wi-Fi กลับมา → โหลดทันที ไม่ต้องรอ
   useEffect(() => {
     load()
-    const t = setInterval(load, POLL_MS)
-    return () => clearInterval(t)
+    const t = setInterval(() => { if (!document.hidden) load() }, POLL_MS)
+    const wake = () => { if (!document.hidden) load() }
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
+    window.addEventListener('focus', wake)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('online', wake)
+      window.removeEventListener('focus', wake)
+    }
   }, [load])
 
   const station = ctx?.stations.find((s) => s.id === stationId)
@@ -97,7 +121,14 @@ export default function StationPage() {
       </header>
 
       <main className="wrap narrow">
-        {loadErr && <div className="alert">เชื่อมต่อไม่ได้: {loadErr}</div>}
+        {loadErr && <div className="alert" role="alert">เชื่อมต่อไม่ได้: {loadErr}</div>}
+        {fails >= 2 && (
+          <div className="alert warn bs-offline" role="status">
+            <b>สัญญาณหลุด กำลังเชื่อมต่อใหม่…</b>
+            <span>{ctx ? 'คำตอบที่กรอกไว้ยังอยู่ครบ ตรวจ Wi-Fi แล้วรอสักครู่' : 'ตรวจ Wi-Fi แล้วรอสักครู่'}</span>
+            <button type="button" className="btn ghost small" onClick={load}>ลองใหม่</button>
+          </div>
+        )}
         {!ctx ? (
           <Skeleton className="card" rows={[45, 100, 100]} />
         ) : !student ? (
