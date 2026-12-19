@@ -357,6 +357,33 @@ function RotateMap({ rot, onDone }) {
 }
 
 // จบคาบ: รวงของแต่ละกลุ่มเลื่อนเข้ามารวมกลางจอ → กลายเป็นรวงใหญ่ของห้อง น้ำผึ้งเติมจากล่างขึ้นบน
+// รูปรวงทั้งห้อง: แถวกลางกว้างสุด แถวติดกันยาวต่างกัน 1 ช่อง (วางกลางแล้วเยื้องครึ่งช่องพอดีแบบรวงผึ้งจริง)
+// เลือกจำนวนแถวให้รวงกว้างราว 2 เท่าของความสูง · เติมจากแถวล่างขึ้นไป แถวบนสุดที่ไม่เต็มวางกลางแถว
+// หน่วยเป็นความกว้างช่อง: ช่องกว้าง 1 สูง 1.155 เว้น 0.1 · แถวถัดไปขึ้นไป 0.953
+export function hiveShape(total) {
+  let best = null
+  for (let k = 0; k <= 4; k++) {
+    const R = 2 * k + 1
+    const a = Math.max(k + 2, Math.ceil((total - k * k) / R))
+    const lens = Array.from({ length: R }, (_, i) => a + k - Math.abs(i - k))
+    const used = []
+    let left = total
+    for (const n of lens) { if (left <= 0) break; used.push(Math.min(n, left)); left -= n }
+    if (left > 0) continue
+    const w = (a + k) * 1.1, h = R * 0.953
+    const score = Math.abs(Math.log(w / h / 2)) + (lens.length - used.length) * 0.5
+    if (!best || score < best.score) best = { score, lens: lens.slice(0, used.length), used }
+  }
+  const { lens, used } = best
+  const W = Math.max(...lens)
+  const cells = []
+  used.forEach((m, row) => {
+    const start = (W - lens[row]) / 2 + Math.floor((lens[row] - m) / 2)
+    for (let c = 0; c < m; c++) cells.push({ i: cells.length, row, col: c, x: (start + c) * 1.1, y: (lens.length - 1 - row) * 0.953 })
+  })
+  return { lens, cells }
+}
+
 // เท่ากับจำนวนช่องที่ผ่านทั้งห้อง → น้องผึ้งใส่หมวกบินมาเกาะบนรวง (จบที่การกระทำ ไม่ใช่การ์ดข้อความ)
 function Finale({ hives }) {
   const groups = [1, 2, 3].filter((g) => hives[g].length)
@@ -370,15 +397,10 @@ function Finale({ hives }) {
     const t = setTimeout(() => setN(got), 2400)
     return () => clearTimeout(t)
   }, [got, reduced])
-  const per = Math.min(11, Math.max(5, Math.ceil(Math.sqrt(total * 1.8))))
-  const rows = Math.ceil(total / per)
+  const { lens, cells } = hiveShape(total)
+  const per = Math.max(...lens), rows = lens.length
   const step = got ? Math.min(45, 1300 / got) : 0 // เติมทั้งหมดภายใน ~1.3 วินาที
   const beeAt = 2400 + got * step + 250
-  // ช่องที่ i (นับจากล่างซ้าย): แถว = ล่างขึ้นบน · i < got = มีน้ำผึ้ง
-  const lines = Array.from({ length: rows }, (_, rr) => {
-    const row = rows - 1 - rr
-    return Array.from({ length: Math.min(per, total - row * per) }, (_, c) => row * per + c)
-  })
   return (
     <div className="sc-fin" style={{ '--bee-at': `${beeAt}ms` }}>
       <h1 className="kanit">จบคาบแล้ว! ทั้งห้องเติมรวงได้ <span className="mono"><CountUp value={n} /></span> จาก {total} ช่อง</h1>
@@ -391,14 +413,12 @@ function Finale({ hives }) {
             </div>
           ))}
         </div>
-        <div className="sc-fin-hive" role="img" aria-label={`รวงของทั้งห้อง เติมแล้ว ${got} จาก ${total} ช่อง`} style={{ '--per': per }}>
+        <div className="sc-fin-hive" role="img" aria-label={`รวงของทั้งห้อง เติมแล้ว ${got} จาก ${total} ช่อง`}
+          style={{ '--w': per * 1.1 - 0.1, '--h': (rows - 1) * 0.953 + 1.155 }}>
           <span className="sc-fin-bee"><Bee mood="happy" outfit="cap" size={150} quiet /></span>
-          {lines.map((line, rr) => (
-            <div key={rr} className={'sc-fin-row' + ((rows - 1 - rr) % 2 ? ' off' : '')}>
-              {line.map((i) => (
-                <i key={i} className={i < got ? 'on' : ''} style={{ '--b': `${1300 + (rows - 1 - rr) * 70 + (i % per) * 14}ms`, '--f': `${2400 + i * step}ms` }} />
-              ))}
-            </div>
+          {cells.map((c) => (
+            <i key={c.i} className={c.i < got ? 'on' : ''}
+              style={{ '--x': c.x, '--y': c.y, '--b': `${1300 + c.row * 70 + c.col * 14}ms`, '--f': `${2400 + c.i * step}ms` }} />
           ))}
         </div>
       </div>
